@@ -1,0 +1,205 @@
+import type { AllyId, EnemyArchetype } from '../characters';
+import type { DoctrinePerkTier, EmpirePath } from '../doctrines';
+import type { CarryItemId, CarryItemYieldMap, ItemCostMap } from '../items';
+import type { EraLevel, ToolTier } from '../tools';
+
+export type { EraLevel };
+
+export const FACILITY_IDS = [
+  'lemonade_stand',
+  'wood_shed',
+  'henchman_1',
+  'pizza_stand',
+  'turret_west',
+  'arcade_corner',
+  'henchman_2',
+  'bodyguard_post',
+  'soda_factory',
+  'turret_east',
+  'henchman_3',
+  'gold_vault',
+] as const;
+
+export type FacilityId = (typeof FACILITY_IDS)[number];
+
+export type FacilityKind =
+  | 'shop'
+  | 'generator'
+  | 'henchman'
+  | 'bodyguard'
+  | 'turret'
+  | 'vault';
+
+export interface HqEraDef {
+  readonly level: EraLevel;
+  readonly eraName: string;
+  readonly title: string;
+  readonly bossRankName: string;
+  readonly warmRadius: number;
+  readonly spriteId: `hq_era${EraLevel}`;
+  readonly upgradeCost: ItemCostMap;
+  readonly triggersDoctrineTier: DoctrinePerkTier | null;
+  readonly roofColor: string;
+  readonly wallColor: string;
+}
+
+export interface FacilityDef {
+  readonly id: FacilityId;
+  readonly name: string;
+  readonly shortName: string;
+  readonly description: string;
+  readonly kind: FacilityKind;
+  readonly spriteId: `facility_${FacilityId}`;
+  readonly unlockHqLevel: EraLevel;
+  readonly x: number;
+  readonly y: number;
+  readonly padX: number;
+  readonly padY: number;
+  readonly cost: ItemCostMap;
+  readonly color: string;
+  readonly accent: string;
+  readonly doctrineAffinity: EmpirePath;
+  readonly doctrineScorePoints: number;
+  readonly cashPerCycle?: number;
+  readonly woodPerCycle?: number;
+  readonly cycleTime?: number;
+  readonly range?: number;
+  readonly damage?: number;
+  readonly allyId?: AllyId;
+  readonly npcName?: string;
+  readonly npcCapColor?: string;
+}
+
+export const RESOURCE_NODE_KINDS = [
+  'crate',
+  'timber',
+  'iron_container',
+  'gold_container',
+  'golden_bonus',
+] as const;
+export type ResourceNodeKind = (typeof RESOURCE_NODE_KINDS)[number];
+
+export interface ResourceNodeProfileDef {
+  readonly kind: ResourceNodeKind;
+  readonly name: string;
+  readonly spriteId: 'node_crate' | 'node_timber' | 'node_iron_container' | 'node_gold_container';
+  readonly requiredTier: ToolTier;
+  readonly maxHp: number;
+  readonly respawnSec: number;
+  readonly primaryItem: CarryItemId;
+  readonly yields: CarryItemYieldMap;
+  readonly cashYield: number;
+  readonly radius: number;
+  readonly color: string;
+}
+
+export interface ResourceNodeSpawnDef {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly kind: Exclude<ResourceNodeKind, 'golden_bonus'>;
+  readonly zone: 1 | 2 | 3 | 4;
+}
+
+export interface GoldenBonusConfig {
+  readonly firstSpawnSec: number;
+  readonly intervalSec: number;
+  readonly maxRadius: number;
+  readonly warmRadiusOffset: number;
+  readonly edgeMargin: number;
+  readonly hp: number;
+  readonly woodYield: number;
+  readonly baseCashYield: number;
+  readonly cashPerEra: number;
+}
+
+export const OBSTACLE_KINDS = ['snow_pile', 'rubble', 'ice_wall'] as const;
+export type ObstacleKind = (typeof OBSTACLE_KINDS)[number];
+
+export interface ObstacleProfileDef {
+  readonly kind: ObstacleKind;
+  readonly name: string;
+  readonly spriteId: `obstacle_${ObstacleKind}`;
+  readonly requiredTier: ToolTier;
+  readonly maxHp: number;
+  readonly radius: number;
+  readonly rewardItems: CarryItemYieldMap;
+  readonly rewardCash: number;
+  /** Permanent warm turf bonus added when this obstacle is cleared */
+  readonly turfBonusRadius: number;
+  readonly color: string;
+  readonly accentColor: string;
+}
+
+export interface ObstacleDef {
+  readonly id: string;
+  readonly kind: ObstacleKind;
+  readonly x: number;
+  readonly y: number;
+  readonly zone: 1 | 2 | 3 | 4;
+}
+
+export interface RivalCampEnemySpawn {
+  readonly archetype: EnemyArchetype;
+  readonly count: number;
+}
+
+export interface RivalCampDef {
+  readonly id: string;
+  readonly name: string;
+  readonly zone: 2 | 3 | 4;
+  readonly x: number;
+  readonly y: number;
+  readonly spriteId: 'env_rival_camp';
+  readonly guardRadius: number;
+  readonly aggroRadius: number;
+  readonly respawnSec: number;
+  readonly enemies: readonly RivalCampEnemySpawn[];
+  readonly clearBonusCash: number;
+  readonly clearBonusItems: CarryItemYieldMap;
+}
+
+export interface ZoneDef {
+  readonly id: 1 | 2 | 3 | 4;
+  readonly name: string;
+  readonly minDist: number;
+  readonly maxDist: number;
+  /** Base warmth drained per second outside warmRadius during daytime */
+  readonly coldDrainPerSec: number;
+  readonly recommendedEra: EraLevel;
+}
+
+export interface EnvPropDef {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly spriteId: 'env_snow_pine' | 'env_campfire_prop';
+  readonly scale: number;
+}
+
+export interface StageDef {
+  readonly id: string;
+  readonly name: string;
+  readonly worldWidth: number;
+  readonly worldHeight: number;
+  readonly playerBoundsMargin: number;
+  readonly hqX: number;
+  readonly hqY: number;
+  readonly hqColliderRadius: number;
+  readonly hqPadX: number;
+  readonly hqPadY: number;
+  readonly hqPadRadius: number;
+  readonly playerSpawnX: number;
+  readonly playerSpawnY: number;
+  readonly campfireSpriteId: 'env_campfire_prop';
+  readonly hqEras: readonly HqEraDef[];
+  readonly facilities: readonly FacilityDef[];
+  readonly nodeProfiles: Readonly<Record<ResourceNodeKind, ResourceNodeProfileDef>>;
+  readonly nodes: readonly ResourceNodeSpawnDef[];
+  readonly goldenBonus: GoldenBonusConfig;
+  readonly obstacleProfiles: Readonly<Record<ObstacleKind, ObstacleProfileDef>>;
+  readonly obstacles: readonly ObstacleDef[];
+  readonly rivalCamps: readonly RivalCampDef[];
+  readonly zones: readonly ZoneDef[];
+  readonly envProps: readonly EnvPropDef[];
+}

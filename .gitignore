@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Agent working files
+.agents/
+
+
+# Python cache
+__pycache__/
+*.pyc

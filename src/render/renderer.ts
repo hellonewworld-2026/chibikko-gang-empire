@@ -1,0 +1,384 @@
+import type { SpriteAssetManager } from '../core/assets';
+import type { JoystickVisualState } from '../core/input';
+import { getNextObjective, getWarmRadius } from '../sim/state';
+import type { GameState } from '../sim/types';
+import {
+  drawConstructionPads,
+  drawEnvSnowPine,
+  drawFacilityBuilding,
+  drawFacilityPile,
+  drawHq,
+  drawObstacle,
+  drawResourceNode,
+  drawRivalCamp,
+} from './buildings';
+import {
+  drawCustomer,
+  drawHenchman,
+  drawItemIconWorld,
+  drawPlayerBoss,
+  drawRaider,
+} from './characters';
+import { GroundCache } from './groundCache';
+import { DayNightLightMap } from './lighting';
+
+interface Renderable {
+  y: number;
+  draw: (ctx: CanvasRenderingContext2D) => void;
+}
+
+export class GameRenderer {
+  private readonly groundCache = new GroundCache();
+  private readonly lightMap = new DayNightLightMap();
+
+  public render(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    state: GameState,
+    joystick: JoystickVisualState,
+    assets: SpriteAssetManager
+  ): void {
+    ctx.save();
+
+    const minDim = Math.min(width, height);
+    const zoom = Math.max(0.7, Math.min(1.18, minDim / 640));
+    state.camZoom = zoom;
+
+    const shakeX = state.screenShake > 0 ? (Math.random() - 0.5) * state.screenShake * 1.4 : 0;
+    const shakeY = state.screenShake > 0 ? (Math.random() - 0.5) * state.screenShake * 1.4 : 0;
+
+    ctx.fillStyle = '#d9e8f6';
+    ctx.fillRect(0, 0, width, height);
+
+    // World space transform
+    ctx.save();
+    ctx.translate(width / 2 + shakeX, height / 2 + shakeY);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-state.camX, -state.camY);
+
+    this.groundCache.draw(ctx, state);
+    drawConstructionPads(ctx, state);
+
+    // Collect Y-sorted 2.5D entities
+    const renderables: Renderable[] = [];
+
+    // Perimeter snow pines
+    for (const prop of state.stage.envProps) {
+      renderables.push({
+        y: prop.y,
+        draw: (c) => drawEnvSnowPine(c, assets, prop.x, prop.y, prop.scale),
+      });
+    }
+
+    // Rival camps
+    for (const camp of state.rivalCamps) {
+      renderables.push({
+        y: camp.y + 8,
+        draw: (c) => drawRivalCamp(c, assets, camp, state),
+      });
+    }
+
+    // Central HQ (6-Era miniature diorama + 5-Path Empire decorations)
+    renderables.push({
+      y: state.stage.hqY + 20,
+      draw: (c) => drawHq(c, assets, state),
+    });
+
+    // Resource nodes
+    for (const node of state.nodes) {
+      if (node.respawnTimer > 0) {
+        drawResourceNode(ctx, assets, node, state);
+      } else {
+        renderables.push({
+          y: node.y + 10,
+          draw: (c) => drawResourceNode(c, assets, node, state),
+        });
+      }
+    }
+
+    // Obstacles (snow_pile / rubble / ice_wall)
+    for (const obs of state.obstacles) {
+      if (obs.cleared) continue;
+      renderables.push({
+        y: obs.y + 12,
+        draw: (c) => drawObstacle(c, assets, obs, state),
+      });
+    }
+
+    // Built facilities + pending piles
+    for (const def of state.stage.facilities) {
+      const fs = state.facilities[def.id];
+      if (!fs.built) continue;
+      renderables.push({
+        y: def.y + 20,
+        draw: (c) => drawFacilityBuilding(c, assets, def, fs, state.time),
+      });
+      if (fs.pendingCash >= 1 || fs.pendingWood >= 1) {
+        renderables.push({
+          y: fs.cashPileY + 12,
+          draw: (c) => drawFacilityPile(c, assets, fs, state.time),
+        });
+      }
+    }
+
+    // Pickups
+    for (const pk of state.pickups) {
+      renderables.push({
+        y: pk.y,
+        draw: (c) =>
+          drawItemIconWorld(
+            c,
+            assets,
+            pk.type,
+            pk.x,
+            pk.y - 4 + Math.sin(state.time * 6 + pk.id) * 3,
+            1.15
+          ),
+      });
+    }
+
+    // Customers (all ages & genders)
+    for (const cust of state.customers) {
+      renderables.push({
+        y: cust.y,
+        draw: (c) => drawCustomer(c, assets, cust),
+      });
+    }
+
+    // Henchmen & Bodyguard
+    for (const h of state.henchmen) {
+      renderables.push({
+        y: h.y,
+        draw: (c) => drawHenchman(c, assets, h),
+      });
+    }
+
+    // Raiders
+    for (const r of state.raiders) {
+      renderables.push({
+        y: r.y,
+        draw: (c) => drawRaider(c, assets, r),
+      });
+    }
+
+    // Player Boss (6-stage PVC figurine)
+    renderables.push({
+      y: state.player.y,
+      draw: (c) => drawPlayerBoss(c, assets, state),
+    });
+
+    renderables.sort((a, b) => a.y - b.y);
+    for (const item of renderables) {
+      item.draw(ctx);
+    }
+
+    // Projectiles
+    for (const pr of state.projectiles) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(pr.x, pr.y + 16, pr.radius * 0.9, pr.radius * 0.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = pr.color;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(pr.x, pr.y, pr.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Flying parabolic items
+    for (const f of state.flyingItems) {
+      const t = Math.min(1, f.t);
+      const x = f.startX + (f.targetX - f.startX) * t;
+      const y = f.startY + (f.targetY - f.startY) * t - Math.sin(t * Math.PI) * f.arcHeight;
+      drawItemIconWorld(ctx, assets, f.type, x, y, 1.0);
+    }
+
+    // Particles
+    for (const pt of state.particles) {
+      const alpha = Math.max(0, 1 - pt.life / pt.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = pt.color;
+      const py = pt.y - pt.z;
+      if (pt.shape === 'rect') {
+        ctx.translate(pt.x, py);
+        ctx.rotate(pt.life * 8);
+        ctx.fillRect(-pt.size / 2, -pt.size / 2, pt.size, pt.size * 0.65);
+      } else if (pt.shape === 'star') {
+        drawStar(ctx, pt.x, py, 5, pt.size, pt.size * 0.45);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(pt.x, py, pt.size * (pt.shape === 'smoke' ? 0.8 + pt.life : 1), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Guidance arrow around player
+    drawGuidanceArrow(ctx, state);
+
+    // Floating combat & resource texts
+    for (const ft of state.floatingTexts) {
+      const alpha = Math.min(1, (1 - ft.life / ft.maxLife) * 1.6);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, alpha);
+      ctx.font = `900 ${Math.round(14 * ft.scale)}px "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.strokeText(ft.text, ft.x, ft.y);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, ft.x, ft.y);
+      ctx.restore();
+    }
+
+    // Falling snowflakes (melt over warm turf unless blizzard)
+    ctx.save();
+    const isBlizzard = state.blizzardActiveTimer > 0;
+    const warmR = getWarmRadius(state);
+    ctx.fillStyle = isBlizzard ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.72)';
+    for (const s of state.snowflakes) {
+      const distHq = Math.hypot(s.x - state.stage.hqX, s.y - state.stage.hqY);
+      if (distHq < warmR * 0.72 && !isBlizzard) continue;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r * (isBlizzard ? 1.25 : 1), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.restore(); // End world camera transform
+
+    // Screen-space Day/Night lightmap & glowing lanterns/windows/doctrine neons
+    this.lightMap.render(ctx, width, height, state);
+
+    // Frostbite / Cold vignette overlay
+    if (state.player.coldFactor > 0.25 || state.blizzardActiveTimer > 0 || state.player.warmth < 30) {
+      const intensity = Math.max(
+        state.player.coldFactor * 0.28,
+        state.blizzardActiveTimer > 0 ? 0.22 : 0,
+        state.player.warmth < 25 ? 0.42 : 0
+      );
+      const vig = ctx.createRadialGradient(
+        width / 2,
+        height / 2,
+        Math.min(width, height) * 0.28,
+        width / 2,
+        height / 2,
+        Math.max(width, height) * 0.72
+      );
+      vig.addColorStop(0, 'rgba(186, 230, 253, 0)');
+      vig.addColorStop(1, `rgba(56, 189, 248, ${intensity})`);
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    // Boss Time fiery golden screen-edge pulse!
+    if (state.fever.activeTimer > 0) {
+      const pulse = 0.22 + Math.sin(state.time * 12) * 0.08;
+      const fvig = ctx.createRadialGradient(
+        width / 2,
+        height / 2,
+        Math.min(width, height) * 0.34,
+        width / 2,
+        height / 2,
+        Math.max(width, height) * 0.72
+      );
+      fvig.addColorStop(0, 'rgba(251, 146, 60, 0)');
+      fvig.addColorStop(1, `rgba(249, 115, 22, ${pulse})`);
+      ctx.fillStyle = fvig;
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    // Floating virtual joystick
+    if (joystick.active) {
+      drawJoystick(ctx, joystick);
+    }
+
+    ctx.restore();
+  }
+}
+
+function drawGuidanceArrow(ctx: CanvasRenderingContext2D, state: Readonly<GameState>): void {
+  const obj = getNextObjective(state);
+  if (obj.kind === 'done') return;
+  const dx = obj.targetX - state.player.x;
+  const dy = obj.targetY - state.player.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 85) return;
+
+  const ang = Math.atan2(dy, dx);
+  const pulse = 44 + Math.sin(state.time * 7) * 5;
+  const ax = state.player.x + Math.cos(ang) * pulse;
+  const ay = state.player.y - 12 + Math.sin(ang) * pulse;
+
+  ctx.save();
+  ctx.translate(ax, ay);
+  ctx.rotate(ang);
+  ctx.fillStyle =
+    obj.kind === 'raider'
+      ? '#ef4444'
+      : obj.kind === 'hq'
+      ? '#facc15'
+      : obj.kind === 'obstacle'
+      ? '#38bdf8'
+      : '#22c55e';
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(12, 0);
+  ctx.lineTo(-8, -8);
+  ctx.lineTo(-4, 0);
+  ctx.lineTo(-8, 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  spikes: number,
+  outerR: number,
+  innerR: number
+): void {
+  let rot = (Math.PI / 2) * 3;
+  const step = Math.PI / spikes;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - outerR);
+  for (let i = 0; i < spikes; i++) {
+    ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
+    rot += step;
+    ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
+    rot += step;
+  }
+  ctx.closePath();
+}
+
+function drawJoystick(ctx: CanvasRenderingContext2D, joy: JoystickVisualState): void {
+  ctx.save();
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(joy.originX, joy.originY, joy.maxRadius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.88)';
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(joy.knobX, joy.knobY, 18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
