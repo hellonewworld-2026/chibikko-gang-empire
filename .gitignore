@@ -26,3 +26,7 @@ dist-ssr
 # Agent working files
 .agents/
 
+
+# Python cache
+__pycache__/
+*.pyc
