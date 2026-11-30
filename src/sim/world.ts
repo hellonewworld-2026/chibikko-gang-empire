@@ -1,0 +1,1322 @@
+import {
+  ALLIES,
+  ENEMIES,
+  MOB_ARCHETYPES,
+  MOBS,
+  type EnemyArchetype,
+} from '../data/characters';
+import { getItemDef, type CarryItemId, type ItemCostMap, type ItemId } from '../data/items';
+import { getStage1FacilityDef, getStage1HqDef } from '../data/stages/stage1_snowlot';
+import type { FacilityDef } from '../data/stages/types';
+import { formatToolLockedMessage } from '../data/tools';
+import {
+  getBaseBodyguardDamage,
+  getBaseHarvestCooldown,
+  getBasePlayerAttackCooldown,
+} from '../data/upgrades';
+import { updateDayNight } from './dayNight';
+import {
+  spawnCelebrationConfetti,
+  spawnFloatingText,
+  spawnFlyingItem,
+  spawnParticles,
+} from './effects';
+import { addEmpireScore, computeDoctrineModifiers } from './empire';
+import { getFeverMultipliers, registerFeverAction, updateFever } from './fever';
+import { findNearestObstacle, hitObstacle, resolveObstacleCollision } from './obstacles';
+import {
+  addCarriedOrStash,
+  consumeItem,
+  getTotalItemCount,
+  stashAllCarried,
+} from './stack';
+import {
+  createRaiderEntity,
+  getHarvestPower,
+  getHenchmanSpeed,
+  getIncomeMultiplier,
+  getObstacleClearPower,
+  getPlayerAttackDamage,
+  getPlayerMaxCarry,
+  getPlayerSpeed,
+  getPlayerToolTier,
+  getRemainingCost,
+  getWarmRadius,
+  isCostSatisfied,
+  isHqUpgradeReadyToShow,
+  spawnEnemiesForCamp,
+  spawnHenchmanForFacility,
+} from './state';
+import { applyDamageToPlayer, updatePlayerSurvival } from './survival';
+import { computeTechBonuses } from './tech';
+import type {
+  GameState,
+  Raider,
+  ResourceNodeState,
+  SimCallbacks,
+  SimMoveInput,
+} from './types';
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function triggerFeverGain(state: GameState, pts: number, cb?: SimCallbacks): void {
+  const doc = computeDoctrineModifiers(state.empire);
+  const started = registerFeverAction(state.fever, pts, doc.feverGainMult);
+  if (started) {
+    cb?.onSfx?.('bossTime');
+    state.screenShake = Math.max(state.screenShake, 8);
+    spawnCelebrationConfetti(state, state.player.x, state.player.y - 20, 32);
+    spawnFloatingText(
+      state,
+      state.player.x,
+      state.player.y - 72,
+      '🔥 ボスタイム発動！無敵のスピード＆2倍パワー！',
+      '#fde047',
+      1.35
+    );
+  }
+}
+
+export function updateSimulation(
+  state: GameState,
+  move: SimMoveInput,
+  dt: number,
+  cb?: SimCallbacks
+): void {
+  const clampedDt = Math.min(dt, 0.05);
+  state.time += clampedDt;
+  state.dayNight = updateDayNight(state.dayNight, clampedDt);
+  updateFever(state.fever, clampedDt);
+
+  if (state.screenShake > 0) state.screenShake = Math.max(0, state.screenShake - clampedDt * 24);
+  if (state.payComboDecay > 0) {
+    state.payComboDecay -= clampedDt;
+    if (state.payComboDecay <= 0) state.payComboPitch = 0;
+  }
+  if (state.hqPopAnim > 0) state.hqPopAnim = Math.max(0, state.hqPopAnim - clampedDt * 2.2);
+  if (state.raidBannerTimer > 0) state.raidBannerTimer = Math.max(0, state.raidBannerTimer - clampedDt);
+
+  updateWeather(state, clampedDt);
+  updatePlayer(state, move, clampedDt, cb);
+  updateResourceNodesAndObstacles(state, clampedDt);
+  updateFacilities(state, clampedDt, cb);
+  updateCustomers(state, clampedDt, cb);
+  updateHenchmen(state, clampedDt, cb);
+  updateRivalCampsAndRaids(state, clampedDt, cb);
+  updateProjectiles(state, clampedDt, cb);
+  updatePickups(state, clampedDt, cb);
+  updateFlyingItems(state, clampedDt);
+  updateParticlesAndTexts(state, clampedDt);
+
+  const camLerp = 1 - Math.exp(-7.5 * clampedDt);
+  state.camX += (state.player.x - state.camX) * camLerp;
+  state.camY += (state.player.y - state.camY) * camLerp;
+}
+
+function updateWeather(state: GameState, dt: number): void {
+  if (state.hqLevel >= 2 && state.hqLevel < 6) {
+    if (state.blizzardActiveTimer > 0) {
+      state.blizzardActiveTimer = Math.max(0, state.blizzardActiveTimer - dt);
+    } else {
+      state.blizzardTimer -= dt;
+      if (state.blizzardTimer <= 0) {
+        state.blizzardActiveTimer = 15;
+        state.blizzardTimer = 74;
+        spawnFloatingText(
+          state,
+          state.player.x,
+          state.player.y - 68,
+          '❄️ 寒波到来！シマの外は急激に冷えるぞ！',
+          '#bae6fd',
+          1.15
+        );
+      }
+    }
+  } else {
+    state.blizzardActiveTimer = 0;
+  }
+
+  const windBoost = state.blizzardActiveTimer > 0 ? 3.2 : 1;
+  const w = state.stage.worldWidth;
+  const h = state.stage.worldHeight;
+  for (const s of state.snowflakes) {
+    s.y += s.speedY * windBoost * dt;
+    s.x += (s.driftX * windBoost + Math.sin(state.time * 1.4 + s.phase) * 18) * dt;
+    if (s.y > h) {
+      s.y = -10;
+      s.x = Math.random() * w;
+    }
+    if (s.x < 0) s.x += w;
+    if (s.x > w) s.x -= w;
+  }
+
+  // Periodic Golden Bonus Crate
+  const gb = state.stage.goldenBonus;
+  state.goldenCrateTimer -= dt;
+  if (state.goldenCrateTimer <= 0) {
+    state.goldenCrateTimer = gb.intervalSec;
+    const hasGolden = state.nodes.some((n) => n.kind === 'golden_bonus' && n.respawnTimer <= 0);
+    if (!hasGolden) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = Math.min(gb.maxRadius, getWarmRadius(state) + gb.warmRadiusOffset);
+      const gx = clamp(state.stage.hqX + Math.cos(ang) * rad, gb.edgeMargin, w - gb.edgeMargin);
+      const gy = clamp(state.stage.hqY + Math.sin(ang) * rad, gb.edgeMargin, h - gb.edgeMargin);
+      state.nodes.push({
+        id: `golden_${state.nextEntityId++}`,
+        x: gx,
+        y: gy,
+        kind: 'golden_bonus',
+        zone: 1,
+        hp: gb.hp,
+        maxHp: gb.hp,
+        respawnTimer: 0,
+        maxRespawn: 9999,
+        hitShake: 0,
+        requiredTier: 1,
+        lockedWarnTimer: 0,
+      });
+      spawnFloatingText(state, gx, gy - 45, '✨ 黄金の宝箱が出現！', '#fde047', 1.15);
+      spawnCelebrationConfetti(state, gx, gy, 12);
+    }
+  }
+}
+
+function payTowardsPad(
+  state: GameState,
+  cost: Readonly<ItemCostMap>,
+  paid: Partial<Record<ItemId, number>>,
+  targetX: number,
+  targetY: number,
+  cb?: SimCallbacks
+): boolean {
+  const rem = getRemainingCost(cost, paid);
+  const order: ItemId[] = ['wood', 'scrap', 'ice', 'cash'];
+  for (const itemId of order) {
+    const need = rem[itemId] ?? 0;
+    if (need <= 0) continue;
+    const have = getTotalItemCount(state.inventory, state.player.carriedStack, itemId);
+    if (have <= 0) continue;
+
+    const batch =
+      itemId === 'cash'
+        ? Math.min(need, have, Math.max(1, Math.ceil((cost.cash ?? 20) / 18)))
+        : Math.min(need, have, need > 20 ? 2 : 1);
+
+    const consumed = consumeItem(state.player.carriedStack, state.inventory, itemId, batch);
+    if (consumed > 0) {
+      paid[itemId] = (paid[itemId] ?? 0) + consumed;
+      spawnFlyingItem(state, itemId, state.player.x, state.player.y - 28, targetX, targetY - 8, 0.22);
+      state.player.payCooldown = 0.072;
+      cb?.onSfx?.('payStep', state.payComboPitch);
+      state.payComboPitch = Math.min(9, state.payComboPitch + 1);
+      state.payComboDecay = 0.6;
+      triggerFeverGain(state, 2.2, cb);
+      return true;
+    }
+  }
+  return false;
+}
+
+function updatePlayer(
+  state: GameState,
+  move: SimMoveInput,
+  dt: number,
+  cb?: SimCallbacks
+): void {
+  const p = state.player;
+  const stage = state.stage;
+
+  // Survival tick (cold exposure, warmth, frostbite HP, campfire recovery, faint return)
+  const surv = updatePlayerSurvival(state, dt);
+  if (surv.fainted) {
+    cb?.onSfx?.('faint');
+    spawnFloatingText(
+      state,
+      stage.playerSpawnX,
+      stage.playerSpawnY - 62,
+      surv.droppedCount > 0
+        ? `🥶 気絶してアジトへ緊急搬送！資材-${surv.droppedCount}`
+        : '🥶 気絶してアジトへ緊急搬送！防寒とHPを強化しよう',
+      '#fca5a5',
+      1.18
+    );
+  }
+
+  const coldSlowdown = 1 - p.coldFactor * 0.22;
+  const maxSpeed = getPlayerSpeed(state) * coldSlowdown;
+
+  p.vx = move.x * maxSpeed;
+  p.vy = move.y * maxSpeed;
+  const margin = stage.playerBoundsMargin;
+  p.x = clamp(p.x + p.vx * dt, margin, stage.worldWidth - margin);
+  p.y = clamp(p.y + p.vy * dt, margin, stage.worldHeight - margin);
+
+  // Push out of HQ central collider
+  const dxHq = p.x - stage.hqX;
+  const dyHq = p.y - stage.hqY;
+  const dHq = Math.hypot(dxHq, dyHq);
+  if (dHq < stage.hqColliderRadius && dHq > 0.01) {
+    p.x = stage.hqX + (dxHq / dHq) * stage.hqColliderRadius;
+    p.y = stage.hqY + (dyHq / dHq) * stage.hqColliderRadius;
+  }
+
+  // Push out of uncleared obstacles
+  resolveObstacleCollision(state, 18);
+
+  const speedMag = Math.hypot(p.vx, p.vy);
+  if (speedMag > 10) {
+    p.walkPhase += dt * (9 + speedMag * 0.025);
+    if (Math.abs(p.vx) > 6) p.facing = p.vx > 0 ? 1 : -1;
+    if (state.fever.activeTimer > 0 && Math.random() < 0.4) {
+      spawnParticles(state, p.x, p.y - 4, '#f59e0b', 1, 'star', 50);
+    }
+  } else {
+    p.walkPhase *= 0.85;
+  }
+
+  p.stackSwayX += (-p.vx * 0.032 - p.stackSwayX) * Math.min(1, dt * 10);
+  p.stackSwayY += (-p.vy * 0.02 - p.stackSwayY) * Math.min(1, dt * 10);
+
+  if (p.swingAnim > 0) p.swingAnim = Math.max(0, p.swingAnim - dt * 5.2);
+  if (p.harvestCooldown > 0) p.harvestCooldown -= dt;
+  if (p.attackCooldown > 0) p.attackCooldown -= dt;
+  if (p.payCooldown > 0) p.payCooldown -= dt;
+  if (p.lockedNoticeCooldown > 0) p.lockedNoticeCooldown -= dt;
+
+  // Auto-stash carried stack at HQ when passing nearby (and cash out surplus ice if commerce dominant)
+  const distHqPad = Math.hypot(p.x - stage.hqPadX, p.y - stage.hqPadY);
+  if (p.carriedStack.length > 0 && dHq < 112 && distHqPad > stage.hqPadRadius && p.payCooldown <= 0) {
+    const moved = stashAllCarried(p.carriedStack, state.inventory);
+    const totalMoved = moved.wood + moved.scrap + moved.ice;
+    if (totalMoved > 0) {
+      const doc = computeDoctrineModifiers(state.empire);
+      if (moved.ice > 0 && doc.surplusSellMult > 1) {
+        // Commerce empire automatically sells half of brought ice for hot profit!
+        const sellIce = Math.floor(moved.ice * 0.5);
+        if (sellIce > 0) {
+          state.inventory.ice -= sellIce;
+          const bonusCash = Math.round(sellIce * getItemDef('ice').baseValue * doc.surplusSellMult);
+          state.inventory.cash += bonusCash;
+          state.totalCashEarned += bonusCash;
+          cb?.onSfx?.('cash');
+          spawnFloatingText(state, stage.hqX, stage.hqY - 76, `💰 氷換金 +💵${bonusCash}`, '#4ade80', 1.05);
+        }
+      }
+      spawnFlyingItem(state, 'wood', p.x, p.y - 25, stage.hqX, stage.hqY - 12, 0.3);
+      spawnFloatingText(state, stage.hqX, stage.hqY - 56, `📦 資材×${totalMoved} アジト保管！`, '#fde68a', 0.95);
+    }
+  }
+
+  // 1. Auto-attack nearby raiders
+  if (p.attackCooldown <= 0 && state.raiders.length > 0) {
+    let closest: Raider | null = null;
+    let bestD = 78;
+    for (const r of state.raiders) {
+      const d = Math.hypot(r.x - p.x, r.y - p.y);
+      if (d < bestD) {
+        bestD = d;
+        closest = r;
+      }
+    }
+    if (closest) {
+      const fever = getFeverMultipliers(state.fever);
+      p.attackCooldown = getBasePlayerAttackCooldown(state.upgrades.power) / (fever.active ? 1.25 : 1);
+      p.swingAnim = 1;
+      p.facing = closest.x >= p.x ? 1 : -1;
+      damageRaider(state, closest, getPlayerAttackDamage(state), p.x, p.y, cb);
+      cb?.onSfx?.('bonk');
+      state.screenShake = Math.max(state.screenShake, 3.5);
+    }
+  }
+
+  // 2. Auto-clear nearby Obstacle (snow pile / rubble / ice wall) OR Auto-harvest nearby Resource Node
+  const maxCarry = getPlayerMaxCarry(state);
+  const playerTier = getPlayerToolTier(state);
+
+  if (p.harvestCooldown <= 0) {
+    const nearObs = findNearestObstacle(state, p.x, p.y, 44);
+    if (nearObs) {
+      p.harvestCooldown = getBaseHarvestCooldown(state.upgrades.power);
+      p.swingAnim = 1;
+      p.facing = nearObs.x >= p.x ? 1 : -1;
+      const res = hitObstacle(state, nearObs, getObstacleClearPower(state), playerTier, maxCarry);
+      if (res.blocked) {
+        if (p.lockedNoticeCooldown <= 0) {
+          p.lockedNoticeCooldown = 1.6;
+          cb?.onSfx?.('toolBlocked');
+          spawnFloatingText(state, nearObs.x, nearObs.y - 44, formatToolLockedMessage(res.requiredTier), '#fca5a5', 1.02);
+        }
+      } else {
+        const prof = stage.obstacleProfiles[nearObs.kind];
+        cb?.onSfx?.(nearObs.kind === 'snow_pile' ? 'digSnow' : 'breakRubble');
+        spawnParticles(state, nearObs.x, nearObs.y, prof.color, 7, 'rect', 125);
+        triggerFeverGain(state, res.clearedNow ? 14 : 4, cb);
+        if (res.clearedNow) {
+          state.screenShake = Math.max(state.screenShake, 6);
+          spawnCelebrationConfetti(state, nearObs.x, nearObs.y, 20);
+          const rewardStr = Object.entries(res.rewards)
+            .map(([k, v]) => `${getItemDef(k as ItemId).icon}+${v}`)
+            .join(' ');
+          spawnFloatingText(
+            state,
+            nearObs.x,
+            nearObs.y - 48,
+            `⛏️ ${prof.name} 開拓！ ${rewardStr} 💵+${res.cashReward}`,
+            '#fef08a',
+            1.18
+          );
+          cb?.onSave?.(state);
+        }
+      }
+    } else {
+      // Find nearest resource node
+      let nearest: ResourceNodeState | null = null;
+      let bestD = 76;
+      for (const n of state.nodes) {
+        if (n.respawnTimer > 0) continue;
+        const d = Math.hypot(n.x - p.x, n.y - p.y);
+        if (d < bestD) {
+          bestD = d;
+          nearest = n;
+        }
+      }
+      if (nearest) {
+        if (playerTier < nearest.requiredTier) {
+          if (p.lockedNoticeCooldown <= 0) {
+            p.lockedNoticeCooldown = 1.6;
+            nearest.hitShake = 0.6;
+            nearest.lockedWarnTimer = 2.0;
+            cb?.onSfx?.('toolBlocked');
+            spawnFloatingText(
+              state,
+              nearest.x,
+              nearest.y - 38,
+              formatToolLockedMessage(nearest.requiredTier),
+              '#fca5a5',
+              1.02
+            );
+          }
+        } else if (p.carriedStack.length < maxCarry || nearest.kind === 'golden_bonus') {
+          p.harvestCooldown = getBaseHarvestCooldown(state.upgrades.power);
+          p.swingAnim = 1;
+          p.facing = nearest.x >= p.x ? 1 : -1;
+          hitResourceNode(state, nearest, getHarvestPower(state), true, cb);
+        }
+      }
+    }
+  }
+
+  // 3. Auto-collect pending cash & wood from built facilities
+  for (const def of stage.facilities) {
+    const fs = state.facilities[def.id];
+    if (!fs.built) continue;
+    const distPile = Math.hypot(p.x - fs.cashPileX, p.y - fs.cashPileY);
+    if (distPile < 66) {
+      if (fs.pendingCash >= 1) {
+        const amt = Math.floor(fs.pendingCash);
+        fs.pendingCash -= amt;
+        state.inventory.cash += amt;
+        state.totalCashEarned += amt;
+        cb?.onSfx?.('cash');
+        triggerFeverGain(state, 5.5, cb);
+        const flies = Math.min(5, Math.max(1, Math.ceil(amt / 8)));
+        for (let i = 0; i < flies; i++) {
+          spawnFlyingItem(
+            state,
+            'cash',
+            fs.cashPileX + (Math.random() - 0.5) * 20,
+            fs.cashPileY + (Math.random() - 0.5) * 14,
+            p.x,
+            p.y - 28,
+            0.24 + i * 0.04
+          );
+        }
+        spawnFloatingText(state, fs.cashPileX, fs.cashPileY - 22, `+💵${amt}`, '#4ade80', 1.1);
+      }
+      if (fs.pendingWood >= 1 && p.carriedStack.length < maxCarry) {
+        const take = Math.min(Math.floor(fs.pendingWood), maxCarry - p.carriedStack.length);
+        if (take > 0) {
+          fs.pendingWood -= take;
+          addCarriedOrStash(p.carriedStack, state.inventory, 'wood', take, maxCarry);
+          cb?.onSfx?.('chop');
+          spawnFlyingItem(state, 'wood', fs.cashPileX, fs.cashPileY, p.x, p.y - 26, 0.25);
+          spawnFloatingText(state, fs.cashPileX, fs.cashPileY - 22, `+🪵${take}`, '#fde68a', 1);
+        }
+      }
+    }
+  }
+
+  // 4. Auto-pay Facility Construction Pads
+  if (p.payCooldown <= 0) {
+    for (const def of stage.facilities) {
+      const fs = state.facilities[def.id];
+      if (fs.built || def.unlockHqLevel > state.hqLevel) continue;
+      if (Math.hypot(p.x - def.padX, p.y - def.padY) < 58) {
+        if (payTowardsPad(state, def.cost, fs.paid, def.padX, def.padY, cb)) {
+          if (isCostSatisfied(def.cost, fs.paid)) {
+            fs.built = true;
+            fs.buildPopAnim = 1;
+            addEmpireScore(state.empire, def.doctrineAffinity, def.doctrineScorePoints);
+            state.groundCacheDirty = true;
+            cb?.onSfx?.('buildComplete');
+            state.screenShake = Math.max(state.screenShake, 6);
+            spawnCelebrationConfetti(state, def.x, def.y, 26);
+            spawnFloatingText(state, def.x, def.y - 54, `🎉 ${def.shortName} 完成！`, '#fef08a', 1.25);
+            if (def.kind === 'henchman' || def.kind === 'bodyguard') {
+              spawnHenchmanForFacility(state, def.id);
+            }
+            cb?.onSave?.(state);
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  // 5. Auto-pay HQ Era Upgrade Pad
+  if (p.payCooldown <= 0 && isHqUpgradeReadyToShow(state)) {
+    if (Math.hypot(p.x - stage.hqPadX, p.y - stage.hqPadY) < stage.hqPadRadius) {
+      const hqDef = getStage1HqDef(state.hqLevel);
+      if (payTowardsPad(state, hqDef.upgradeCost, state.hqPaid, stage.hqPadX, stage.hqPadY, cb)) {
+        if (isCostSatisfied(hqDef.upgradeCost, state.hqPaid)) {
+          state.hqLevel = Math.min(6, state.hqLevel + 1) as typeof state.hqLevel;
+          state.hqPaid = {};
+          state.hqPopAnim = 1;
+          state.groundCacheDirty = true;
+          const newDef = getStage1HqDef(state.hqLevel);
+          cb?.onSfx?.('rankUp');
+          state.screenShake = Math.max(state.screenShake, 10);
+          spawnCelebrationConfetti(state, stage.hqX, stage.hqY - 20, 52);
+          spawnFloatingText(
+            state,
+            stage.hqX,
+            stage.hqY - 82,
+            `👑 Era ${newDef.level}「${newDef.eraName}」突入！`,
+            '#fde047',
+            1.42
+          );
+
+          // Trigger 5-Path Empire Doctrine Choice Modal on Era 2 / 4 / 6
+          if (
+            newDef.triggersDoctrineTier &&
+            !state.empire.chosenPerks.some((perk) => perk.tier === newDef.triggersDoctrineTier)
+          ) {
+            state.empire.pendingDoctrineTier = newDef.triggersDoctrineTier;
+            cb?.onDoctrinePrompt?.(newDef.triggersDoctrineTier, state);
+          }
+
+          cb?.onSave?.(state);
+
+          if (state.hqLevel >= stage.hqEras.length && !state.victoryShown) {
+            state.victoryShown = true;
+            cb?.onSave?.(state);
+            cb?.onVictory?.(state);
+          }
+        }
+      }
+    }
+  }
+}
+
+function hitResourceNode(
+  state: GameState,
+  node: ResourceNodeState,
+  damage: number,
+  byPlayer: boolean,
+  cb?: SimCallbacks
+): Record<CarryItemId, number> {
+  const prof = state.stage.nodeProfiles[node.kind];
+  const doc = computeDoctrineModifiers(state.empire);
+  node.hp -= Math.max(0.5, damage);
+  node.hitShake = 1;
+
+  if (byPlayer) {
+    cb?.onSfx?.('chop');
+    triggerFeverGain(state, 4.5, cb);
+  }
+  spawnParticles(state, node.x, node.y, prof.color, 6, 'rect', 120);
+
+  const gained: Record<CarryItemId, number> = { wood: 0, scrap: 0, ice: 0 };
+
+  if (node.hp <= 0) {
+    const maxCarry = getPlayerMaxCarry(state);
+    for (const [k, amt] of Object.entries(prof.yields)) {
+      if (typeof amt !== 'number' || amt <= 0) continue;
+      const itemId = k as CarryItemId;
+      gained[itemId] += amt;
+      if (byPlayer) {
+        addCarriedOrStash(state.player.carriedStack, state.inventory, itemId, amt, maxCarry);
+        for (let i = 0; i < Math.min(3, amt); i++) {
+          spawnFlyingItem(
+            state,
+            itemId,
+            node.x + (Math.random() - 0.5) * 18,
+            node.y,
+            state.player.x,
+            state.player.y - 28,
+            0.25 + i * 0.04
+          );
+        }
+      }
+    }
+
+    if (byPlayer) {
+      const label = Object.entries(gained)
+        .filter(([, v]) => v > 0)
+        .map(([k, v]) => `+${getItemDef(k as ItemId).icon}${v}`)
+        .join(' ');
+      if (label) {
+        spawnFloatingText(state, node.x, node.y - 26, label, '#fde68a', 1.08);
+      }
+
+      const cashBonus =
+        node.kind === 'golden_bonus'
+          ? state.stage.goldenBonus.baseCashYield + state.hqLevel * state.stage.goldenBonus.cashPerEra
+          : prof.cashYield;
+      if (cashBonus > 0) {
+        state.inventory.cash += cashBonus;
+        state.totalCashEarned += cashBonus;
+        cb?.onSfx?.('cash');
+        spawnCelebrationConfetti(state, node.x, node.y, 18);
+        spawnFloatingText(state, node.x, node.y - 52, `✨ +💵${cashBonus}！`, '#4ade80', 1.25);
+      }
+      triggerFeverGain(state, 9, cb);
+    }
+
+    if (node.kind === 'golden_bonus') {
+      const idx = state.nodes.indexOf(node);
+      if (idx >= 0) state.nodes.splice(idx, 1);
+    } else {
+      node.respawnTimer = Math.max(12, prof.respawnSec * doc.nodeRespawnMult);
+      node.hp = node.maxHp;
+    }
+  } else if (byPlayer) {
+    // Instant gratification: +1 primary item on first hit if room on back
+    const maxCarry = getPlayerMaxCarry(state);
+    if (state.player.carriedStack.length < maxCarry && Math.random() < 0.45) {
+      addCarriedOrStash(state.player.carriedStack, state.inventory, prof.primaryItem, 1, maxCarry);
+      spawnFlyingItem(state, prof.primaryItem, node.x, node.y, state.player.x, state.player.y - 28, 0.24);
+      spawnFloatingText(state, node.x, node.y - 22, `+${getItemDef(prof.primaryItem).icon}1`, '#fde68a', 0.92);
+    }
+  }
+  return gained;
+}
+
+function updateResourceNodesAndObstacles(state: GameState, dt: number): void {
+  for (const n of state.nodes) {
+    if (n.hitShake > 0) n.hitShake = Math.max(0, n.hitShake - dt * 6);
+    if (n.lockedWarnTimer > 0) n.lockedWarnTimer = Math.max(0, n.lockedWarnTimer - dt);
+    if (n.respawnTimer > 0) {
+      n.respawnTimer -= dt;
+      if (n.respawnTimer <= 0) {
+        n.respawnTimer = 0;
+        n.hp = n.maxHp;
+        n.hitShake = 0.6;
+        spawnParticles(state, n.x, n.y, '#fef3c7', 5, 'circle', 60);
+      }
+    }
+  }
+  for (const o of state.obstacles) {
+    if (o.hitShake > 0) o.hitShake = Math.max(0, o.hitShake - dt * 6);
+    if (o.lockedWarnTimer > 0) o.lockedWarnTimer = Math.max(0, o.lockedWarnTimer - dt);
+  }
+}
+
+function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void {
+  const incomeMult = getIncomeMultiplier(state);
+  const tech = computeTechBonuses(state.unlockedTechIds);
+  const doc = computeDoctrineModifiers(state.empire);
+
+  for (const def of state.stage.facilities) {
+    const fs = state.facilities[def.id];
+    if (!fs.built) continue;
+
+    if (fs.buildPopAnim > 0) fs.buildPopAnim = Math.max(0, fs.buildPopAnim - dt * 2.5);
+    if (fs.flashTimer > 0) fs.flashTimer = Math.max(0, fs.flashTimer - dt * 3);
+
+    if (def.kind === 'shop' || def.kind === 'vault') {
+      const rateMult = def.kind === 'shop' ? tech.customerSpawnMult * doc.customerSpeedMult : 1;
+      fs.cycleTimer += dt * rateMult;
+      const cycle = def.cycleTime ?? 3;
+      if (fs.cycleTimer >= cycle) {
+        fs.cycleTimer -= cycle;
+        if (def.kind === 'vault') {
+          const earn = Math.round((def.cashPerCycle ?? 40) * incomeMult);
+          fs.pendingCash = Math.min(2000, fs.pendingCash + earn);
+          fs.flashTimer = 1;
+          spawnParticles(state, fs.cashPileX, fs.cashPileY, '#facc15', 5, 'star', 70);
+        } else {
+          const activeForShop = state.customers.filter((c) => c.targetFacilityId === def.id).length;
+          if (activeForShop < 4 && state.customers.length < 24) {
+            spawnCustomerForShop(state, def);
+          } else {
+            const earn = Math.round((def.cashPerCycle ?? 6) * incomeMult);
+            fs.pendingCash = Math.min(1200, fs.pendingCash + earn);
+          }
+        }
+      }
+    } else if (def.kind === 'generator') {
+      fs.cycleTimer += dt;
+      const cycle = def.cycleTime ?? 4.5;
+      if (fs.cycleTimer >= cycle) {
+        fs.cycleTimer -= cycle;
+        const produced = Math.max(1, Math.round((def.woodPerCycle ?? 2) * doc.generatorYieldMult));
+        fs.pendingWood = Math.min(50, fs.pendingWood + produced);
+        fs.flashTimer = 1;
+        spawnParticles(state, fs.cashPileX, fs.cashPileY, '#d97706', 4, 'rect', 60);
+      }
+    } else if (def.kind === 'turret') {
+      if (fs.turretCooldown > 0) fs.turretCooldown -= dt;
+      if (fs.turretCooldown <= 0 && state.raiders.length > 0) {
+        const range = (def.range ?? 340) * doc.turretRangeMult;
+        let target: Raider | null = null;
+        let bestD = range;
+        for (const r of state.raiders) {
+          const d = Math.hypot(r.x - def.x, r.y - def.y);
+          if (d < bestD) {
+            bestD = d;
+            target = r;
+          }
+        }
+        if (target) {
+          const ang = Math.atan2(target.y - def.y, target.x - def.x);
+          fs.turretAngle = ang;
+          fs.turretCooldown = def.cycleTime ?? 0.7;
+          fs.flashTimer = 0.8;
+          const speed = 500;
+          state.projectiles.push({
+            id: state.nextEntityId++,
+            x: def.x + Math.cos(ang) * 20,
+            y: def.y - 26 + Math.sin(ang) * 14,
+            vx: Math.cos(ang) * speed,
+            vy: Math.sin(ang) * speed,
+            targetId: target.id,
+            damage: Math.round((def.damage ?? 16) * doc.turretDamageMult),
+            color: def.id === 'turret_west' ? '#38bdf8' : '#f97316',
+            radius: def.id === 'turret_west' ? 6 : 8,
+            life: 1.4,
+          });
+          cb?.onSfx?.('shoot');
+        }
+      }
+    }
+  }
+}
+
+function spawnCustomerForShop(state: GameState, def: FacilityDef): void {
+  const archetype = MOB_ARCHETYPES[Math.floor(Math.random() * MOB_ARCHETYPES.length)];
+  const mobDef = MOBS[archetype];
+  const ang = Math.random() * Math.PI * 2;
+  const dist = Math.max(getWarmRadius(state) + 70, 380);
+  const startX = clamp(state.stage.hqX + Math.cos(ang) * dist, 150, state.stage.worldWidth - 150);
+  const startY = clamp(state.stage.hqY + Math.sin(ang) * dist, 150, state.stage.worldHeight - 150);
+
+  state.customers.push({
+    id: state.nextEntityId++,
+    archetype,
+    x: startX,
+    y: startY,
+    targetFacilityId: def.id,
+    state: 'walking_in',
+    timer: 0,
+    shirtColor: mobDef.shirtColor,
+    hairColor: mobDef.hairColor,
+    facing: def.x >= startX ? 1 : -1,
+    walkPhase: Math.random() * 6,
+    exitX: startX,
+    exitY: startY,
+  });
+}
+
+function updateCustomers(state: GameState, dt: number, cb?: SimCallbacks): void {
+  const incomeMult = getIncomeMultiplier(state);
+  const doc = computeDoctrineModifiers(state.empire);
+
+  for (let i = state.customers.length - 1; i >= 0; i--) {
+    const c = state.customers[i];
+    const def = getStage1FacilityDef(c.targetFacilityId);
+    if (!def) {
+      state.customers.splice(i, 1);
+      continue;
+    }
+    const mobDef = MOBS[c.archetype];
+    const speed = mobDef.walkSpeed * doc.customerSpeedMult;
+
+    if (c.state === 'walking_in') {
+      const tx = def.padX + (Math.sin(c.id) * 18);
+      const ty = def.padY - 12;
+      const dx = tx - c.x;
+      const dy = ty - c.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 14) {
+        c.state = 'buying';
+        c.timer = 0.7;
+      } else {
+        c.x += (dx / d) * speed * dt;
+        c.y += (dy / d) * speed * dt;
+        c.facing = dx >= 0 ? 1 : -1;
+        c.walkPhase += dt * 10;
+      }
+    } else if (c.state === 'buying') {
+      c.timer -= dt;
+      if (c.timer <= 0) {
+        const fs = state.facilities[def.id];
+        const earn = Math.max(1, Math.round((def.cashPerCycle ?? 6) * mobDef.spendMult * incomeMult));
+        fs.pendingCash = Math.min(1500, fs.pendingCash + earn);
+        fs.flashTimer = 0.7;
+        spawnParticles(state, fs.cashPileX, fs.cashPileY, '#4ade80', 4, 'circle', 65);
+
+        // Culture Empire bonus: appreciative citizens drop direct tips!
+        if (doc.mobTipChance > 0 && Math.random() < doc.mobTipChance * mobDef.tipWeight) {
+          const tip = Math.max(2, Math.round(earn * doc.mobTipCashMult));
+          state.inventory.cash += tip;
+          state.totalCashEarned += tip;
+          cb?.onSfx?.('cash');
+          spawnFloatingText(state, c.x, c.y - 38, `👑 おひねり +💵${tip}`, '#e879f9', 0.95);
+        }
+
+        c.state = 'walking_out';
+      }
+    } else {
+      const dx = c.exitX - c.x;
+      const dy = c.exitY - c.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 20) {
+        state.customers.splice(i, 1);
+      } else {
+        c.x += (dx / d) * (speed * 1.05) * dt;
+        c.y += (dy / d) * (speed * 1.05) * dt;
+        c.facing = dx >= 0 ? 1 : -1;
+        c.walkPhase += dt * 10;
+      }
+    }
+  }
+}
+
+function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
+  const playerTier = getPlayerToolTier(state);
+  const tech = computeTechBonuses(state.unlockedTechIds);
+  const doc = computeDoctrineModifiers(state.empire);
+  const stage = state.stage;
+
+  for (const h of state.henchmen) {
+    const allyDef = ALLIES[h.allyId];
+    const speed = getHenchmanSpeed(state, allyDef?.speedMult ?? 1);
+    h.maxCarry = (allyDef?.baseCarry ?? 6) + tech.crewCarryBonus;
+    if (h.swingAnim > 0) h.swingAnim = Math.max(0, h.swingAnim - dt * 5);
+    if (h.actionCooldown > 0) h.actionCooldown -= dt;
+
+    if (h.role === 'bodyguard') {
+      // Patrol and chase nearby raiders (including raiders encroaching near turf)
+      let target: Raider | null = null;
+      let bestD = 540;
+      for (const r of state.raiders) {
+        const dFromHq = Math.hypot(r.x - stage.hqX, r.y - stage.hqY);
+        const dFromMe = Math.hypot(r.x - h.x, r.y - h.y);
+        if ((r.campId === null || dFromHq < getWarmRadius(state) + 180 || dFromMe < 240) && dFromMe < bestD) {
+          bestD = dFromMe;
+          target = r;
+        }
+      }
+      if (target) {
+        h.state = 'chase_raider';
+        const dx = target.x - h.x;
+        const dy = target.y - h.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 42) {
+          h.x += (dx / d) * (speed * 1.15) * dt;
+          h.y += (dy / d) * (speed * 1.15) * dt;
+          h.facing = dx >= 0 ? 1 : -1;
+          h.walkPhase += dt * 11;
+        } else if (h.actionCooldown <= 0) {
+          h.actionCooldown = 0.55;
+          h.swingAnim = 1;
+          h.facing = dx >= 0 ? 1 : -1;
+          const dmg = Math.round(getBaseBodyguardDamage(state.upgrades.power) * doc.combatAttackMult * tech.combatDamageMult);
+          damageRaider(state, target, dmg, h.x, h.y, cb);
+          cb?.onSfx?.('bonk');
+        }
+      } else {
+        h.state = 'idle';
+        const patrolX = stage.hqX + Math.cos(state.time * 0.55) * 165;
+        const patrolY = stage.hqY + Math.sin(state.time * 0.55) * 135;
+        const dx = patrolX - h.x;
+        const dy = patrolY - h.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 10) {
+          h.x += (dx / d) * (speed * 0.65) * dt;
+          h.y += (dy / d) * (speed * 0.65) * dt;
+          h.facing = dx >= 0 ? 1 : -1;
+          h.walkPhase += dt * 7;
+        }
+      }
+      continue;
+    }
+
+    // Hauler AI: collect cash piles -> return stack -> harvest tier-eligible nodes
+    if (h.carriedStack.length >= h.maxCarry) {
+      h.state = 'return_wood';
+    }
+
+    if (h.state === 'return_wood') {
+      const dx = stage.hqX - h.x;
+      const dy = stage.hqY - h.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 78) {
+        const moved = stashAllCarried(h.carriedStack, state.inventory);
+        const total = moved.wood + moved.scrap + moved.ice;
+        if (total > 0) {
+          spawnFlyingItem(state, 'wood', h.x, h.y - 20, stage.hqX, stage.hqY - 12, 0.25);
+          spawnFloatingText(state, stage.hqX, stage.hqY - 46, `📦 ${h.name} +${total}`, '#fde68a', 0.85);
+        }
+        h.state = 'idle';
+      } else {
+        h.x += (dx / d) * speed * dt;
+        h.y += (dy / d) * speed * dt;
+        h.facing = dx >= 0 ? 1 : -1;
+        h.walkPhase += dt * 10;
+      }
+      continue;
+    }
+
+    // Check facility with pending cash >= 10
+    let cashFac: FacilityDef | null = null;
+    let bestCash = 10;
+    for (const def of stage.facilities) {
+      const fs = state.facilities[def.id];
+      if (fs.built && fs.pendingCash >= bestCash) {
+        bestCash = fs.pendingCash;
+        cashFac = def;
+      }
+    }
+    if (cashFac) {
+      h.state = 'collect_cash';
+      const fs = state.facilities[cashFac.id];
+      const dx = fs.cashPileX - h.x;
+      const dy = fs.cashPileY - h.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 34) {
+        const amt = Math.floor(fs.pendingCash);
+        if (amt > 0) {
+          fs.pendingCash -= amt;
+          state.inventory.cash += amt;
+          state.totalCashEarned += amt;
+          spawnFlyingItem(state, 'cash', fs.cashPileX, fs.cashPileY, stage.hqX, stage.hqY - 18, 0.32);
+          spawnFloatingText(state, fs.cashPileX, fs.cashPileY - 22, `+💵${amt}`, '#4ade80', 0.92);
+        }
+        h.state = 'idle';
+      } else {
+        h.x += (dx / d) * speed * dt;
+        h.y += (dy / d) * speed * dt;
+        h.facing = dx >= 0 ? 1 : -1;
+        h.walkPhase += dt * 10;
+      }
+      continue;
+    }
+
+    // Harvest nearest eligible resource node within safe zone
+    let targetNode = h.targetNodeId
+      ? state.nodes.find((n) => n.id === h.targetNodeId && n.respawnTimer <= 0 && n.requiredTier <= playerTier) ?? null
+      : null;
+
+    if (!targetNode) {
+      let bestD = Infinity;
+      for (const n of state.nodes) {
+        if (n.respawnTimer > 0 || n.kind === 'golden_bonus' || n.requiredTier > playerTier) continue;
+        const d = Math.hypot(n.x - h.x, n.y - h.y);
+        if (d < bestD) {
+          bestD = d;
+          targetNode = n;
+        }
+      }
+      h.targetNodeId = targetNode?.id ?? null;
+    }
+
+    if (targetNode) {
+      h.state = 'harvest';
+      const dx = targetNode.x - h.x;
+      const dy = targetNode.y - h.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 48) {
+        h.x += (dx / d) * speed * dt;
+        h.y += (dy / d) * speed * dt;
+        h.facing = dx >= 0 ? 1 : -1;
+        h.walkPhase += dt * 10;
+      } else if (h.actionCooldown <= 0) {
+        h.actionCooldown = 0.58;
+        h.swingAnim = 1;
+        h.facing = dx >= 0 ? 1 : -1;
+        const gained = hitResourceNode(state, targetNode, allyDef?.harvestPower ?? 1.4, false);
+        for (const [k, amt] of Object.entries(gained)) {
+          for (let i = 0; i < amt && h.carriedStack.length < h.maxCarry; i++) {
+            h.carriedStack.push(k as CarryItemId);
+          }
+        }
+        if (h.carriedStack.length >= h.maxCarry) {
+          h.state = 'return_wood';
+          h.targetNodeId = null;
+        }
+      }
+    } else if (h.carriedStack.length > 0) {
+      h.state = 'return_wood';
+    } else {
+      h.state = 'idle';
+      const dx = h.homeX - h.x;
+      const dy = h.homeY - h.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 16) {
+        h.x += (dx / d) * (speed * 0.7) * dt;
+        h.y += (dy / d) * (speed * 0.7) * dt;
+        h.facing = dx >= 0 ? 1 : -1;
+        h.walkPhase += dt * 7;
+      }
+    }
+  }
+}
+
+function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallbacks): void {
+  const stage = state.stage;
+
+  // 1. Check Rival Camp clear & respawn timers
+  for (const camp of state.rivalCamps) {
+    const campDef = stage.rivalCamps.find((c) => c.id === camp.id);
+    if (!campDef) continue;
+    if (camp.cleared) {
+      camp.respawnTimer -= dt;
+      if (camp.respawnTimer <= 0) {
+        spawnEnemiesForCamp(state, camp);
+      }
+    } else if (camp.spawnedOnce) {
+      const alive = state.raiders.some((r) => r.campId === camp.id);
+      if (!alive) {
+        camp.cleared = true;
+        camp.respawnTimer = campDef.respawnSec;
+        const doc = computeDoctrineModifiers(state.empire);
+        const bonusCash = Math.round(campDef.clearBonusCash * doc.enemyDropMult);
+        state.inventory.cash += bonusCash;
+        state.totalCashEarned += bonusCash;
+        addEmpireScore(state.empire, 'combat', 22);
+        for (const [k, amt] of Object.entries(campDef.clearBonusItems)) {
+          if (typeof amt === 'number' && amt > 0) {
+            state.inventory[k as CarryItemId] += amt;
+          }
+        }
+        cb?.onSfx?.('buildComplete');
+        spawnCelebrationConfetti(state, camp.x, camp.y, 28);
+        spawnFloatingText(state, camp.x, camp.y - 54, `⚔️ ${campDef.name} 制圧！ +💵${bonusCash}`, '#fde047', 1.25);
+        cb?.onSave?.(state);
+      }
+    }
+  }
+
+  // 2. Periodic Base Raids (HQ >= 2)
+  const baseRaiders = state.raiders.filter((r) => r.campId === null);
+  if (state.hqLevel >= 2 && baseRaiders.length === 0) {
+    state.raidTimer -= dt;
+    if (state.raidTimer <= 0) {
+      state.raidWave += 1;
+      state.raidTimer = Math.max(46, 68 - state.hqLevel * 4);
+      state.raidBannerTimer = 7;
+      cb?.onSfx?.('raidAlert');
+
+      const count = Math.min(5, 1 + Math.floor(state.hqLevel * 0.7) + Math.floor(state.raidWave / 3));
+      const edgeAngle = Math.random() * Math.PI * 2;
+      for (let i = 0; i < count; i++) {
+        const ang = edgeAngle + (i - count / 2) * 0.28;
+        const rx = clamp(stage.hqX + Math.cos(ang) * 760, 150, stage.worldWidth - 150);
+        const ry = clamp(stage.hqY + Math.sin(ang) * 580, 150, stage.worldHeight - 150);
+        const arch: EnemyArchetype =
+          state.hqLevel >= 5 && i === 0
+            ? 'rival_boss'
+            : state.hqLevel >= 4 && i === 0
+            ? 'elite_thug'
+            : i % 2 === 0
+            ? 'punk_boy'
+            : 'sukeban';
+        const waveScale = 0.85 + state.raidWave * 0.08;
+        state.raiders.push(createRaiderEntity(state, arch, rx, ry, null, waveScale));
+      }
+      spawnFloatingText(state, state.player.x, state.player.y - 68, '⚠️ ライバル団がシマに襲来！', '#f87171', 1.2);
+    }
+  }
+
+  // 3. Update all raiders (camp guards + base raiders)
+  for (let i = state.raiders.length - 1; i >= 0; i--) {
+    const r = state.raiders[i];
+    if (r.hitFlash > 0) r.hitFlash = Math.max(0, r.hitFlash - dt * 5);
+    if (r.attackCooldown > 0) r.attackCooldown -= dt;
+
+    if (Math.hypot(r.knockbackX, r.knockbackY) > 4) {
+      r.x = clamp(r.x + r.knockbackX * dt, 100, stage.worldWidth - 100);
+      r.y = clamp(r.y + r.knockbackY * dt, 100, stage.worldHeight - 100);
+      r.knockbackX *= Math.pow(0.05, dt);
+      r.knockbackY *= Math.pow(0.05, dt);
+      continue;
+    }
+
+    const distPlayer = Math.hypot(state.player.x - r.x, state.player.y - r.y);
+
+    if (r.campId !== null) {
+      // Camp guard AI: aggro when player enters camp zone, leash back to camp home
+      const campDef = stage.rivalCamps.find((c) => c.id === r.campId);
+      const aggroR = campDef?.aggroRadius ?? 200;
+      const guardR = campDef?.guardRadius ?? 230;
+      const distPlayerFromCamp = campDef
+        ? Math.hypot(state.player.x - campDef.x, state.player.y - campDef.y)
+        : distPlayer;
+
+      if (distPlayerFromCamp < aggroR || distPlayer < 130) {
+        if (distPlayer <= r.attackRange) {
+          if (r.attackCooldown <= 0) {
+            r.attackCooldown = r.attackInterval;
+            const dmg = applyDamageToPlayer(state, r.attackDamage);
+            if (dmg > 0) {
+              cb?.onSfx?.('bonk');
+              state.screenShake = Math.max(state.screenShake, 4);
+              spawnFloatingText(state, state.player.x, state.player.y - 46, `-${dmg} HP`, '#ef4444', 1.0);
+            }
+          }
+        } else if (Math.hypot(r.x - r.homeX, r.y - r.homeY) < guardR) {
+          const dx = state.player.x - r.x;
+          const dy = state.player.y - r.y;
+          r.x += (dx / distPlayer) * r.speed * dt;
+          r.y += (dy / distPlayer) * r.speed * dt;
+          r.facing = dx >= 0 ? 1 : -1;
+          r.walkPhase += dt * 10;
+        }
+      } else {
+        const dx = r.homeX - r.x;
+        const dy = r.homeY - r.y;
+        const dHome = Math.hypot(dx, dy);
+        if (dHome > 18) {
+          r.x += (dx / dHome) * (r.speed * 0.7) * dt;
+          r.y += (dy / dHome) * (r.speed * 0.7) * dt;
+          r.facing = dx >= 0 ? 1 : -1;
+          r.walkPhase += dt * 7;
+        }
+      }
+      continue;
+    }
+
+    // Base raider AI: attack player if close, else steal cash from built facilities
+    if (!r.fleeing && distPlayer <= r.attackRange + 8) {
+      if (r.attackCooldown <= 0) {
+        r.attackCooldown = r.attackInterval;
+        const dmg = applyDamageToPlayer(state, Math.round(r.attackDamage * 0.75));
+        if (dmg > 0) {
+          cb?.onSfx?.('bonk');
+          spawnFloatingText(state, state.player.x, state.player.y - 44, `-${dmg} HP`, '#ef4444', 0.96);
+        }
+      }
+      continue;
+    }
+
+    if (r.fleeing) {
+      const ang = Math.atan2(r.y - stage.hqY, r.x - stage.hqX);
+      r.x += Math.cos(ang) * (r.speed * 1.15) * dt;
+      r.y += Math.sin(ang) * (r.speed * 1.15) * dt;
+      r.facing = Math.cos(ang) >= 0 ? 1 : -1;
+      r.walkPhase += dt * 11;
+      if (r.x < 80 || r.x > stage.worldWidth - 80 || r.y < 80 || r.y > stage.worldHeight - 80) {
+        state.raiders.splice(i, 1);
+      }
+      continue;
+    }
+
+    let targetFac = r.targetFacilityId ? getStage1FacilityDef(r.targetFacilityId) : undefined;
+    if (!targetFac || !state.facilities[targetFac.id].built) {
+      const builtShops = stage.facilities.filter(
+        (f) => state.facilities[f.id].built && (f.kind === 'shop' || f.kind === 'vault')
+      );
+      targetFac = builtShops.length > 0 ? builtShops[r.id % builtShops.length] : undefined;
+      r.targetFacilityId = targetFac?.id ?? null;
+    }
+
+    const tx = targetFac ? state.facilities[targetFac.id].cashPileX : stage.hqX;
+    const ty = targetFac ? state.facilities[targetFac.id].cashPileY : stage.hqY;
+    const dx = tx - r.x;
+    const dy = ty - r.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 28) {
+      if (targetFac) {
+        const fs = state.facilities[targetFac.id];
+        const steal = Math.min(Math.floor(fs.pendingCash), 14);
+        fs.pendingCash -= steal;
+        r.stolenCash += steal;
+        if (steal > 0) {
+          spawnFloatingText(state, r.x, r.y - 34, `💸 -${steal}`, '#f87171', 0.95);
+        }
+      }
+      r.fleeing = true;
+    } else {
+      r.x += (dx / d) * r.speed * dt;
+      r.y += (dy / d) * r.speed * dt;
+      r.facing = dx >= 0 ? 1 : -1;
+      r.walkPhase += dt * 10;
+    }
+  }
+}
+
+function damageRaider(
+  state: GameState,
+  raider: Raider,
+  damage: number,
+  sourceX: number,
+  sourceY: number,
+  cb?: SimCallbacks
+): void {
+  raider.hp -= damage;
+  raider.hitFlash = 1;
+  const ang = Math.atan2(raider.y - sourceY, raider.x - sourceX);
+  const kb = raider.isBoss ? 140 : 240;
+  raider.knockbackX = Math.cos(ang) * kb;
+  raider.knockbackY = Math.sin(ang) * kb;
+
+  spawnParticles(state, raider.x, raider.y - 16, '#fbbf24', 6, 'star', 130);
+  spawnFloatingText(state, raider.x, raider.y - 36, `-${damage}`, '#fde047', 1.0);
+
+  if (raider.hp <= 0) {
+    const idx = state.raiders.indexOf(raider);
+    if (idx >= 0) state.raiders.splice(idx, 1);
+    const def = ENEMIES[raider.archetype];
+    const doc = computeDoctrineModifiers(state.empire);
+    const reward = Math.round((def.bountyCash + raider.stolenCash) * doc.enemyDropMult);
+
+    addEmpireScore(state.empire, 'combat', raider.isBoss ? 16 : 6);
+    triggerFeverGain(state, raider.isBoss ? 24 : 11, cb);
+
+    state.pickups.push({
+      id: state.nextEntityId++,
+      type: 'cash',
+      x: raider.x,
+      y: raider.y,
+      vx: (Math.random() - 0.5) * 90,
+      vy: (Math.random() - 0.5) * 90,
+      amount: reward,
+      life: 24,
+    });
+    const dropAmt = Math.max(1, Math.round(def.dropAmount * (doc.enemyDropMult > 1.5 ? 1.5 : 1)));
+    state.pickups.push({
+      id: state.nextEntityId++,
+      type: def.dropItem,
+      x: raider.x + 14,
+      y: raider.y - 8,
+      vx: (Math.random() - 0.5) * 80,
+      vy: (Math.random() - 0.5) * 80,
+      amount: dropAmt,
+      life: 24,
+    });
+
+    spawnCelebrationConfetti(state, raider.x, raider.y, raider.isBoss ? 28 : 14);
+    spawnFloatingText(
+      state,
+      raider.x,
+      raider.y - 46,
+      raider.isBoss ? `💥 ${def.name} 撃破！ +💵${reward}` : `💥 撃退！ +💵${reward}`,
+      '#4ade80',
+      raider.isBoss ? 1.3 : 1.1
+    );
+  }
+}
+
+function updateProjectiles(state: GameState, dt: number, cb?: SimCallbacks): void {
+  for (let i = state.projectiles.length - 1; i >= 0; i--) {
+    const pr = state.projectiles[i];
+    pr.life -= dt;
+    pr.x += pr.vx * dt;
+    pr.y += pr.vy * dt;
+
+    let hit = false;
+    for (const r of state.raiders) {
+      if (Math.hypot(r.x - pr.x, r.y - pr.y) < 26) {
+        damageRaider(state, r, pr.damage, pr.x, pr.y, cb);
+        hit = true;
+        break;
+      }
+    }
+    if (hit || pr.life <= 0) {
+      state.projectiles.splice(i, 1);
+    }
+  }
+}
+
+function updatePickups(state: GameState, dt: number, cb?: SimCallbacks): void {
+  const maxCarry = getPlayerMaxCarry(state);
+  for (let i = state.pickups.length - 1; i >= 0; i--) {
+    const pk = state.pickups[i];
+    pk.life -= dt;
+    pk.x += pk.vx * dt;
+    pk.y += pk.vy * dt;
+    pk.vx *= Math.pow(0.08, dt);
+    pk.vy *= Math.pow(0.08, dt);
+
+    const dx = state.player.x - pk.x;
+    const dy = state.player.y - pk.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 120) {
+      pk.x += (dx / Math.max(1, d)) * 420 * dt;
+      pk.y += (dy / Math.max(1, d)) * 420 * dt;
+    }
+
+    if (d < 30) {
+      if (pk.type === 'cash') {
+        state.inventory.cash += pk.amount;
+        state.totalCashEarned += pk.amount;
+        cb?.onSfx?.('cash');
+        spawnFloatingText(state, pk.x, pk.y - 20, `+💵${pk.amount}`, '#4ade80', 1.05);
+      } else {
+        addCarriedOrStash(state.player.carriedStack, state.inventory, pk.type, pk.amount, maxCarry);
+        cb?.onSfx?.('chop');
+        spawnFloatingText(
+          state,
+          pk.x,
+          pk.y - 20,
+          `+${getItemDef(pk.type).icon}${pk.amount}`,
+          '#fde68a',
+          1.0
+        );
+      }
+      state.pickups.splice(i, 1);
+      continue;
+    }
+
+    if (pk.life <= 0) {
+      state.pickups.splice(i, 1);
+    }
+  }
+}
+
+function updateFlyingItems(state: GameState, dt: number): void {
+  for (let i = state.flyingItems.length - 1; i >= 0; i--) {
+    const f = state.flyingItems[i];
+    f.t += dt / f.duration;
+    if (f.t >= 1) state.flyingItems.splice(i, 1);
+  }
+}
+
+function updateParticlesAndTexts(state: GameState, dt: number): void {
+  for (let i = state.particles.length - 1; i >= 0; i--) {
+    const pt = state.particles[i];
+    pt.life += dt;
+    pt.x += pt.vx * dt;
+    pt.y += pt.vy * dt;
+    pt.z += pt.vz * dt;
+    pt.vz -= pt.gravity * dt;
+    if (pt.z < 0 && pt.gravity > 0) {
+      pt.z = 0;
+      pt.vz *= -0.35;
+      pt.vx *= 0.6;
+      pt.vy *= 0.6;
+    }
+    if (pt.life >= pt.maxLife) state.particles.splice(i, 1);
+  }
+
+  for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+    const ft = state.floatingTexts[i];
+    ft.life += dt;
+    ft.y -= 34 * dt;
+    if (ft.life >= ft.maxLife) state.floatingTexts.splice(i, 1);
+  }
+}

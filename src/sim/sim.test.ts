@@ -1,0 +1,239 @@
+import { describe, expect, it } from 'vitest';
+import { computeDayNightFromTime, DAY_CYCLE_DURATION, getDayNightVisual, updateDayNight } from './dayNight';
+import {
+  addEmpireScore,
+  chooseDoctrinePerk,
+  computeDoctrineModifiers,
+  getEmpireDisplayTitle,
+  resolveDominantPath,
+} from './empire';
+import {
+  createInitialFeverState,
+  FEVER_DURATION,
+  getFeverMultipliers,
+  registerFeverAction,
+  updateFever,
+} from './fever';
+import { hitObstacle } from './obstacles';
+import {
+  addCarriedOrStash,
+  consumeItem,
+  countItemInStack,
+  dropStackFractionOnFaint,
+  popItemFromStack,
+  stashAllCarried,
+} from './stack';
+import { createInitialState, hydrateStateFromSave, serializeStateToSave } from './state';
+import { applyDamageToPlayer, getTotalColdResistance, updatePlayerSurvival } from './survival';
+import { canUnlockTech, computeTechBonuses, getEffectiveTechCost, purchaseTech } from './tech';
+
+describe('Multi-resource backpack stack (src/sim/stack.ts)', () => {
+  it('pushes mixed items up to maxCarry and overflows surplus to HQ inventory', () => {
+    const stack: Array<'wood' | 'scrap' | 'ice'> = [];
+    const inv = { wood: 0, scrap: 0, ice: 0, cash: 0 };
+
+    const r1 = addCarriedOrStash(stack, inv, 'wood', 3, 4);
+    const r2 = addCarriedOrStash(stack, inv, 'scrap', 3, 4);
+
+    expect(r1).toEqual({ toBack: 3, toStash: 0 });
+    expect(r2).toEqual({ toBack: 1, toStash: 2 });
+    expect(stack).toEqual(['wood', 'wood', 'wood', 'scrap']);
+    expect(inv.scrap).toBe(2);
+    expect(countItemInStack(stack, 'wood')).toBe(3);
+  });
+
+  it('pops matching item from top of stack and consumes stack before inventory', () => {
+    const stack: Array<'wood' | 'scrap' | 'ice'> = ['wood', 'ice', 'scrap', 'wood'];
+    const inv = { wood: 5, scrap: 2, ice: 0, cash: 50 };
+
+    expect(popItemFromStack(stack, 'ice')).toBe(true);
+    expect(stack).toEqual(['wood', 'scrap', 'wood']);
+
+    const consumed = consumeItem(stack, inv, 'wood', 3);
+    expect(consumed).toBe(3);
+    expect(stack).toEqual(['scrap']);
+    expect(inv.wood).toBe(4);
+  });
+
+  it('stashes all items and drops 50% fraction on faint', () => {
+    const stack: Array<'wood' | 'scrap' | 'ice'> = ['wood', 'wood', 'scrap', 'ice', 'ice', 'scrap'];
+    const dropped = dropStackFractionOnFaint(stack, 0.5);
+    expect(dropped).toHaveLength(3);
+    expect(stack).toHaveLength(3);
+
+    const inv = { wood: 0, scrap: 0, ice: 0, cash: 0 };
+    const moved = stashAllCarried(stack, inv);
+    expect(moved.wood).toBe(2);
+    expect(moved.scrap).toBe(1);
+    expect(stack).toHaveLength(0);
+  });
+});
+
+describe('Obstacles & Tool Tier gating (src/sim/obstacles.ts)', () => {
+  it('blocks Tier 2 rubble when player only has Tier 1 primitive tools', () => {
+    const state = createInitialState();
+    const rubble = state.obstacles.find((o) => o.kind === 'rubble')!;
+    const res = hitObstacle(state, rubble, 10, 1, 14);
+    expect(res.blocked).toBe(true);
+    expect(res.requiredTier).toBe(2);
+    expect(rubble.cleared).toBe(false);
+  });
+
+  it('clears Tier 1 snow_pile and grants rewards + permanent warm turf bonus', () => {
+    const state = createInitialState();
+    const snow = state.obstacles.find((o) => o.kind === 'snow_pile')!;
+    const res = hitObstacle(state, snow, snow.maxHp + 1, 1, 14);
+    expect(res.blocked).toBe(false);
+    expect(res.clearedNow).toBe(true);
+    expect(snow.cleared).toBe(true);
+    expect(state.inventory.cash).toBeGreaterThan(0);
+    expect(state.player.carriedStack.length).toBeGreaterThan(0);
+  });
+});
+
+describe('Cold survival & HP drain (src/sim/survival.ts)', () => {
+  it('drains warmth outside warm radius, causes frostbite HP loss, and returns player to HQ on faint', () => {
+    const state = createInitialState();
+    // Move player far into Zone 4 extreme cold
+    state.player.x = 1850;
+    state.player.y = 1350;
+    state.player.carriedStack = ['wood', 'wood', 'scrap', 'ice'];
+
+    // Simulate until frostbite drains warmth to 0
+    for (let i = 0; i < 120; i++) {
+      updatePlayerSurvival(state, 0.25);
+      if (state.player.warmth === 0) break;
+    }
+    expect(state.player.warmth).toBe(0);
+
+    // Continue until HP hits 0 and player faints back to HQ spawn
+    let fainted = false;
+    for (let i = 0; i < 120; i++) {
+      const r = updatePlayerSurvival(state, 0.25);
+      if (r.fainted) {
+        fainted = true;
+        expect(r.droppedCount).toBe(2);
+        break;
+      }
+    }
+    expect(fainted).toBe(true);
+    expect(state.player.x).toBe(state.stage.playerSpawnX);
+    expect(state.player.y).toBe(state.stage.playerSpawnY);
+    expect(state.player.carriedStack).toHaveLength(2);
+    expect(state.player.hp).toBeGreaterThan(0);
+  });
+
+  it('reduces cold drain and enemy damage with thermal_suit / energy_shield tech', () => {
+    const state = createInitialState();
+    const baseResist = getTotalColdResistance(state);
+    state.unlockedTechIds.push('thermal_suit', 'energy_shield');
+    const highResist = getTotalColdResistance(state);
+    expect(highResist).toBeGreaterThan(baseResist);
+    expect(highResist).toBeGreaterThanOrEqual(0.85);
+
+    const dealt = applyDamageToPlayer(state, 40);
+    expect(dealt).toBeLessThan(40);
+  });
+});
+
+describe('5-Path Empire Doctrine branching (src/sim/empire.ts)', () => {
+  it('tracks scores across 5 paths and computes distinct modifiers & titles', () => {
+    const state = createInitialState();
+    addEmpireScore(state.empire, 'science', 40);
+    expect(resolveDominantPath(state.empire.scores)).toBe('science');
+
+    const ok = chooseDoctrinePerk(state.empire, 1, 'science');
+    expect(ok).toBe(true);
+    // Duplicate tier pick must be rejected
+    expect(chooseDoctrinePerk(state.empire, 1, 'combat')).toBe(false);
+
+    const mods = computeDoctrineModifiers(state.empire);
+    expect(mods.techCostMult).toBeLessThan(1);
+    expect(mods.feverGainMult).toBeGreaterThan(1);
+    expect(getEmpireDisplayTitle(state.empire)).toContain('🔬');
+  });
+});
+
+describe('Civilization 6-Era Tech Tree (src/sim/tech.ts)', () => {
+  it('enforces era and prerequisite gates and unlocks Tool Tier 2 on iron_forging', () => {
+    const state = createInitialState();
+    state.inventory.wood = 200;
+    state.inventory.cash = 500;
+
+    // Era 1 cannot unlock Era 2 iron_forging
+    expect(canUnlockTech('iron_forging', 1, [], state.inventory, []).ok).toBe(false);
+
+    // Advance to Era 2 -> unlock iron_forging
+    state.hqLevel = 2;
+    expect(purchaseTech(state, 'iron_forging')).toBe(true);
+    expect(computeTechBonuses(state.unlockedTechIds).toolTier).toBe(2);
+
+    // Science discount lowers effective tech cost
+    const normalCost = getEffectiveTechCost('steam_heating', 1.0);
+    const discounted = getEffectiveTechCost('steam_heating', 0.75);
+    expect((discounted.cash ?? 0)).toBeLessThan(normalCost.cash ?? 0);
+  });
+});
+
+describe('Combo Fever Boss Time (src/sim/fever.ts)', () => {
+  it('triggers Boss Time at 100 gauge, grants multipliers, and decays cleanly', () => {
+    const fever = createInitialFeverState(90);
+    const triggered = registerFeverAction(fever, 15, 1);
+    expect(triggered).toBe(true);
+    expect(fever.activeTimer).toBe(FEVER_DURATION);
+
+    const mults = getFeverMultipliers(fever, 1.25);
+    expect(mults.active).toBe(true);
+    expect(mults.speedMult).toBeGreaterThan(1.3);
+    expect(mults.harvestMult).toBe(2.0);
+    expect(mults.immuneToCold).toBe(true);
+
+    updateFever(fever, FEVER_DURATION + 1);
+    expect(fever.activeTimer).toBe(0);
+    expect(fever.gauge).toBe(0);
+  });
+});
+
+describe('Day/Night Cycle (src/sim/dayNight.ts)', () => {
+  it('cycles smoothly through dawn -> day -> dusk -> night with colder nights', () => {
+    const day = computeDayNightFromTime(DAY_CYCLE_DURATION * 0.35);
+    const night = computeDayNightFromTime(DAY_CYCLE_DURATION * 0.85);
+    expect(day.phase).toBe('day');
+    expect(day.nightIntensity).toBe(0);
+    expect(night.phase).toBe('night');
+    expect(night.nightIntensity).toBeGreaterThan(0.5);
+    expect(night.coldMult).toBeGreaterThan(day.coldMult);
+
+    const visual = getDayNightVisual(night);
+    expect(visual.icon).toBe('🌙');
+    expect(visual.ambientAlpha).toBeGreaterThan(0.4);
+
+    const wrapped = updateDayNight(night, DAY_CYCLE_DURATION);
+    expect(wrapped.phase).toBe('night');
+  });
+});
+
+describe('Save V2 round-trip hydration (src/sim/state.ts)', () => {
+  it('preserves 6-era HQ, 5-path empire, tech tree, obstacles, and carried stack across save/load', () => {
+    const s1 = createInitialState();
+    s1.hqLevel = 4;
+    s1.inventory.scrap = 33;
+    s1.inventory.ice = 12;
+    s1.player.carriedStack = ['wood', 'scrap', 'ice'];
+    s1.unlockedTechIds.push('fire_craft', 'iron_forging', 'power_tools');
+    s1.obstacles[0].cleared = true;
+    chooseDoctrinePerk(s1.empire, 1, 'commerce');
+    chooseDoctrinePerk(s1.empire, 2, 'science');
+
+    const saved = serializeStateToSave(s1);
+    const s2 = hydrateStateFromSave(saved);
+
+    expect(s2.hqLevel).toBe(4);
+    expect(s2.inventory.scrap).toBe(33);
+    expect(s2.player.carriedStack).toEqual(['wood', 'scrap', 'ice']);
+    expect(s2.unlockedTechIds).toEqual(['fire_craft', 'iron_forging', 'power_tools']);
+    expect(s2.obstacles[0].cleared).toBe(true);
+    expect(s2.empire.chosenPerks).toHaveLength(2);
+    expect(s2.empire.dominantPath).toBe('science');
+  });
+});

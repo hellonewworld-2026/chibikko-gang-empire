@@ -1,0 +1,710 @@
+import type { SaveSchemaV2, SavedFacilityState } from '../core/save';
+import {
+  ALLIES,
+  ENEMIES,
+  getAllyByFacilityId,
+  getBossStageDef,
+  type EnemyArchetype,
+} from '../data/characters';
+import { createEmptyEmpireScores } from '../data/doctrines';
+import { createEmptyInventory, getItemDef, type ItemCostMap, type ItemId } from '../data/items';
+import {
+  getStage1FacilityDef,
+  getStage1HqDef,
+  STAGE_1_SNOWLOT,
+} from '../data/stages/stage1_snowlot';
+import type { FacilityId, StageDef } from '../data/stages/types';
+import { TOOLS, type ToolTier } from '../data/tools';
+import {
+  createDefaultUpgrades,
+  getBaseHarvestPower,
+  getBaseHenchmanSpeed,
+  getBaseIncomeMultiplier,
+  getBaseMaxCarry,
+  getBasePlayerAttackDamage,
+  getBasePlayerSpeed,
+} from '../data/upgrades';
+import { createInitialDayNightState } from './dayNight';
+import { computeDoctrineModifiers, resolveDominantPath } from './empire';
+import { createInitialFeverState, getFeverMultipliers } from './fever';
+import { getTotalItemCount } from './stack';
+import { getEffectiveMaxHp, getEffectiveWarmRadius } from './survival';
+import { computeTechBonuses } from './tech';
+import type {
+  FacilityState,
+  GameState,
+  Henchman,
+  ObjectiveHint,
+  ObstacleState,
+  Raider,
+  ResourceNodeState,
+  RivalCampState,
+  Snowflake,
+} from './types';
+
+function createInitialNodes(stage: StageDef): ResourceNodeState[] {
+  return stage.nodes.map((cfg) => {
+    const prof = stage.nodeProfiles[cfg.kind];
+    return {
+      id: cfg.id,
+      x: cfg.x,
+      y: cfg.y,
+      kind: cfg.kind,
+      zone: cfg.zone,
+      hp: prof.maxHp,
+      maxHp: prof.maxHp,
+      respawnTimer: 0,
+      maxRespawn: prof.respawnSec,
+      hitShake: 0,
+      requiredTier: prof.requiredTier,
+      lockedWarnTimer: 0,
+    };
+  });
+}
+
+function createInitialObstacles(stage: StageDef): ObstacleState[] {
+  return stage.obstacles.map((cfg) => {
+    const prof = stage.obstacleProfiles[cfg.kind];
+    return {
+      id: cfg.id,
+      kind: cfg.kind,
+      x: cfg.x,
+      y: cfg.y,
+      zone: cfg.zone,
+      radius: prof.radius,
+      hp: prof.maxHp,
+      maxHp: prof.maxHp,
+      requiredTier: prof.requiredTier,
+      cleared: false,
+      hitShake: 0,
+      lockedWarnTimer: 0,
+    };
+  });
+}
+
+function createInitialFacilities(stage: StageDef): Record<FacilityId, FacilityState> {
+  const map = {} as Record<FacilityId, FacilityState>;
+  for (const def of stage.facilities) {
+    map[def.id] = {
+      id: def.id,
+      built: false,
+      paid: {},
+      buildPopAnim: 0,
+      cycleTimer: 0,
+      turretCooldown: 0,
+      turretAngle: 0,
+      cashPileX: def.x + 56,
+      cashPileY: def.y + 38,
+      pendingCash: 0,
+      pendingWood: 0,
+      flashTimer: 0,
+    };
+  }
+  return map;
+}
+
+function createInitialRivalCamps(stage: StageDef): RivalCampState[] {
+  return stage.rivalCamps.map((c) => ({
+    id: c.id,
+    zone: c.zone,
+    x: c.x,
+    y: c.y,
+    cleared: false,
+    respawnTimer: 0,
+    spawnedOnce: false,
+  }));
+}
+
+function createSnowflakes(stage: StageDef): Snowflake[] {
+  const list: Snowflake[] = [];
+  for (let i = 0; i < 95; i++) {
+    list.push({
+      x: Math.random() * stage.worldWidth,
+      y: Math.random() * stage.worldHeight,
+      r: 1.5 + Math.random() * 2.8,
+      speedY: 22 + Math.random() * 32,
+      driftX: -12 + Math.random() * 24,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+  return list;
+}
+
+export function spawnHenchmanForFacility(state: GameState, facilityId: FacilityId): void {
+  const def = getStage1FacilityDef(facilityId);
+  if (!def || (def.kind !== 'henchman' && def.kind !== 'bodyguard')) return;
+  if (state.henchmen.some((h) => h.id === facilityId)) return;
+
+  const allyDef = (def.allyId ? ALLIES[def.allyId] : undefined) ?? getAllyByFacilityId(facilityId);
+  const role = def.kind === 'bodyguard' ? 'bodyguard' : 'hauler';
+  const tech = computeTechBonuses(state.unlockedTechIds);
+
+  const h: Henchman = {
+    id: facilityId,
+    allyId: allyDef?.id ?? 'ally_pochi',
+    name: allyDef?.name ?? def.npcName ?? '子分',
+    role,
+    x: def.padX,
+    y: def.padY,
+    homeX: def.padX,
+    homeY: def.padY,
+    vx: 0,
+    vy: 0,
+    facing: 1,
+    walkPhase: Math.random() * 6,
+    swingAnim: 0,
+    capColor: allyDef?.capColor ?? def.npcCapColor ?? '#2563eb',
+    carriedStack: [],
+    maxCarry: (allyDef?.baseCarry ?? 6) + tech.crewCarryBonus,
+    actionCooldown: 0,
+    state: 'idle',
+    targetNodeId: null,
+    targetRaiderId: null,
+  };
+  state.henchmen.push(h);
+}
+
+export function createRaiderEntity(
+  state: GameState,
+  archetype: EnemyArchetype,
+  x: number,
+  y: number,
+  campId: string | null,
+  waveScale = 1
+): Raider {
+  const def = ENEMIES[archetype];
+  const hp = Math.round(def.baseHp * waveScale);
+  return {
+    id: state.nextEntityId++,
+    archetype,
+    campId,
+    homeX: x,
+    homeY: y,
+    x,
+    y,
+    vx: 0,
+    vy: 0,
+    hp,
+    maxHp: hp,
+    attackDamage: Math.round(def.baseAttack * Math.min(1.8, waveScale)),
+    attackRange: def.attackRange,
+    attackInterval: def.attackCooldown,
+    speed: def.speed,
+    facing: x < state.stage.hqX ? 1 : -1,
+    walkPhase: Math.random() * 6,
+    hitFlash: 0,
+    knockbackX: 0,
+    knockbackY: 0,
+    attackCooldown: 0.4,
+    stolenCash: 0,
+    targetFacilityId: null,
+    fleeing: false,
+    hatColor: def.hatColor,
+    isBoss: def.isMiniBoss,
+  };
+}
+
+export function spawnEnemiesForCamp(state: GameState, campState: RivalCampState): void {
+  const campDef = state.stage.rivalCamps.find((c) => c.id === campState.id);
+  if (!campDef) return;
+  let idx = 0;
+  for (const group of campDef.enemies) {
+    for (let i = 0; i < group.count; i++) {
+      const angle = (idx / Math.max(1, campDef.enemies.length * 2)) * Math.PI * 2 + 0.5;
+      const dist = 36 + (idx % 3) * 18;
+      const rx = campDef.x + Math.cos(angle) * dist;
+      const ry = campDef.y + Math.sin(angle) * dist;
+      state.raiders.push(createRaiderEntity(state, group.archetype, rx, ry, campDef.id, 1));
+      idx += 1;
+    }
+  }
+  campState.spawnedOnce = true;
+  campState.cleared = false;
+  campState.respawnTimer = 0;
+}
+
+export function createInitialState(stage: StageDef = STAGE_1_SNOWLOT): GameState {
+  const boss1 = getBossStageDef(1);
+  const state: GameState = {
+    stage,
+    time: 0,
+    inventory: createEmptyInventory(),
+    totalCashEarned: 0,
+    hqLevel: 1,
+    hqPaid: {},
+    hqPopAnim: 0,
+    victoryShown: false,
+    endlessMode: false,
+
+    player: {
+      x: stage.playerSpawnX,
+      y: stage.playerSpawnY,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      walkPhase: 0,
+      swingAnim: 0,
+      harvestCooldown: 0,
+      attackCooldown: 0,
+      payCooldown: 0,
+      carriedStack: [],
+      hp: boss1.baseMaxHp,
+      maxHp: boss1.baseMaxHp,
+      warmth: 100,
+      coldFactor: 0,
+      hitFlash: 0,
+      faintRecoverTimer: 0,
+      stackSwayX: 0,
+      stackSwayY: 0,
+      lockedNoticeCooldown: 0,
+    },
+    upgrades: createDefaultUpgrades(),
+    unlockedTechIds: [],
+    empire: {
+      scores: createEmptyEmpireScores(),
+      chosenPerks: [],
+      dominantPath: null,
+      pendingDoctrineTier: null,
+    },
+    fever: createInitialFeverState(0),
+    dayNight: createInitialDayNightState(25),
+
+    facilities: createInitialFacilities(stage),
+    nodes: createInitialNodes(stage),
+    obstacles: createInitialObstacles(stage),
+    rivalCamps: createInitialRivalCamps(stage),
+    pickups: [],
+    flyingItems: [],
+    particles: [],
+    floatingTexts: [],
+    projectiles: [],
+    customers: [],
+    henchmen: [],
+    raiders: [],
+    snowflakes: createSnowflakes(stage),
+
+    raidTimer: 58,
+    raidWave: 0,
+    raidBannerTimer: 0,
+    blizzardTimer: 65,
+    blizzardActiveTimer: 0,
+    goldenCrateTimer: stage.goldenBonus.firstSpawnSec,
+    screenShake: 0,
+    payComboPitch: 0,
+    payComboDecay: 0,
+    groundCacheDirty: true,
+
+    camX: stage.hqX,
+    camY: stage.hqY + 40,
+    camZoom: 1,
+    nextEntityId: 1,
+  };
+
+  for (const camp of state.rivalCamps) {
+    spawnEnemiesForCamp(state, camp);
+  }
+  return state;
+}
+
+export function hydrateStateFromSave(
+  save: SaveSchemaV2,
+  stage: StageDef = STAGE_1_SNOWLOT
+): GameState {
+  const state = createInitialState(stage);
+  state.inventory = { ...save.inventory };
+  state.player.carriedStack = [...save.carriedStack];
+  state.upgrades = { ...save.upgrades };
+  state.unlockedTechIds = [...save.unlockedTechIds];
+  state.hqLevel = save.hqLevel;
+  state.hqPaid = { ...save.hqPaid };
+  state.totalCashEarned = save.totalCashEarned;
+  state.victoryShown = save.victoryShown;
+  state.endlessMode = save.endlessMode;
+
+  state.empire.scores = { ...save.empire.scores };
+  state.empire.chosenPerks = save.empire.chosenPerks.map((p) => ({ ...p }));
+  state.empire.dominantPath = save.empire.dominantPath ?? resolveDominantPath(state.empire.scores);
+
+  // Restore any unchosen doctrine tier if player saved before picking
+  const requiredTiers: Array<1 | 2 | 3> = [];
+  if (state.hqLevel >= 2) requiredTiers.push(1);
+  if (state.hqLevel >= 4) requiredTiers.push(2);
+  if (state.hqLevel >= 6) requiredTiers.push(3);
+  for (const t of requiredTiers) {
+    if (!state.empire.chosenPerks.some((p) => p.tier === t)) {
+      state.empire.pendingDoctrineTier = t;
+      break;
+    }
+  }
+
+  state.dayNight = createInitialDayNightState(save.dayTime);
+  state.fever = createInitialFeverState(save.feverMeter);
+
+  const clearedSet = new Set(save.clearedObstacleIds);
+  for (const obs of state.obstacles) {
+    if (clearedSet.has(obs.id)) {
+      obs.cleared = true;
+      obs.hp = 0;
+    }
+  }
+
+  for (const def of stage.facilities) {
+    const saved = save.facilities[def.id];
+    if (!saved) continue;
+    const fs = state.facilities[def.id];
+    fs.built = saved.built;
+    fs.paid = { ...saved.paid };
+    fs.pendingCash = saved.pendingCash;
+    fs.pendingWood = saved.pendingWood;
+    if (fs.built && (def.kind === 'henchman' || def.kind === 'bodyguard')) {
+      spawnHenchmanForFacility(state, def.id);
+    }
+  }
+
+  const maxHp = getEffectiveMaxHp(state);
+  state.player.maxHp = maxHp;
+  state.player.hp = Math.min(maxHp, Math.max(1, save.hp || maxHp));
+  state.player.warmth = Math.min(100, Math.max(0, save.warmth));
+  state.groundCacheDirty = true;
+
+  return state;
+}
+
+export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
+  const facilities: Record<string, SavedFacilityState> = {};
+  for (const def of state.stage.facilities) {
+    const fs = state.facilities[def.id];
+    facilities[def.id] = {
+      built: fs.built,
+      paid: { ...fs.paid },
+      pendingCash: fs.pendingCash,
+      pendingWood: fs.pendingWood,
+    };
+  }
+
+  return {
+    schemaVersion: 2,
+    activeStageId: state.stage.id,
+    inventory: { ...state.inventory },
+    carriedStack: [...state.player.carriedStack],
+    hp: state.player.hp,
+    warmth: state.player.warmth,
+    upgrades: { ...state.upgrades },
+    unlockedTechIds: [...state.unlockedTechIds],
+    hqLevel: state.hqLevel,
+    hqPaid: { ...state.hqPaid },
+    clearedObstacleIds: state.obstacles.filter((o) => o.cleared).map((o) => o.id),
+    empire: {
+      scores: { ...state.empire.scores },
+      chosenPerks: state.empire.chosenPerks.map((p) => ({ ...p })),
+      dominantPath: state.empire.dominantPath,
+    },
+    dayTime: state.dayNight.timeSec,
+    feverMeter: state.fever.gauge,
+    facilities,
+    totalCashEarned: state.totalCashEarned,
+    victoryShown: state.victoryShown,
+    endlessMode: state.endlessMode,
+  };
+}
+
+export function getPlayerToolTier(state: Readonly<GameState>): ToolTier {
+  return computeTechBonuses(state.unlockedTechIds).toolTier;
+}
+
+export function getPlayerMaxCarry(state: Readonly<GameState>): number {
+  const tech = computeTechBonuses(state.unlockedTechIds);
+  const doc = computeDoctrineModifiers(state.empire);
+  return Math.round(
+    (getBaseMaxCarry(state.upgrades.carry) + tech.playerCarryBonus) * doc.carryCapacityMult
+  );
+}
+
+export function getPlayerSpeed(state: Readonly<GameState>): number {
+  const doc = computeDoctrineModifiers(state.empire);
+  const fever = getFeverMultipliers(state.fever, doc.bossTimeIncomeMult);
+  const tech = computeTechBonuses(state.unlockedTechIds);
+  return getBasePlayerSpeed(state.upgrades.speed) * fever.speedMult * Math.sqrt(tech.globalAllBonusMult);
+}
+
+export function getHenchmanSpeed(state: Readonly<GameState>, speedMult = 1): number {
+  const tech = computeTechBonuses(state.unlockedTechIds);
+  const doc = computeDoctrineModifiers(state.empire);
+  return getBaseHenchmanSpeed(state.upgrades.speed) * speedMult * tech.crewSpeedMult * doc.crewSpeedMult;
+}
+
+export function getHarvestPower(state: Readonly<GameState>): number {
+  const tech = computeTechBonuses(state.unlockedTechIds);
+  const doc = computeDoctrineModifiers(state.empire);
+  const tool = TOOLS[tech.toolTier];
+  const fever = getFeverMultipliers(state.fever, doc.bossTimeIncomeMult);
+  return (
+    getBaseHarvestPower(state.upgrades.power) *
+    tool.harvestPowerMult *
+    tech.harvestSpeedMult *
+    doc.harvestSpeedMult *
+    doc.toolEfficiencyMult *
+    fever.harvestMult *
+    tech.globalAllBonusMult
+  );
+}
+
+export function getObstacleClearPower(state: Readonly<GameState>): number {
+  const tech = computeTechBonuses(state.unlockedTechIds);
+  const doc = computeDoctrineModifiers(state.empire);
+  const tool = TOOLS[tech.toolTier];
+  const fever = getFeverMultipliers(state.fever, doc.bossTimeIncomeMult);
+  return (
+    getBaseHarvestPower(state.upgrades.power) *
+    tool.obstacleClearMult *
+    doc.obstacleClearMult *
+    doc.toolEfficiencyMult *
+    fever.harvestMult *
+    tech.globalAllBonusMult
+  );
+}
+
+export function getPlayerAttackDamage(state: Readonly<GameState>): number {
+  const boss = getBossStageDef(state.hqLevel);
+  const tech = computeTechBonuses(state.unlockedTechIds);
+  const doc = computeDoctrineModifiers(state.empire);
+  const tool = TOOLS[tech.toolTier];
+  const fever = getFeverMultipliers(state.fever, doc.bossTimeIncomeMult);
+  return Math.round(
+    (getBasePlayerAttackDamage(state.upgrades.power) + boss.eraAttackBonus + tool.combatDamageBonus) *
+      tech.combatDamageMult *
+      doc.combatAttackMult *
+      fever.combatMult *
+      tech.globalAllBonusMult
+  );
+}
+
+export function getIncomeMultiplier(state: Readonly<GameState>): number {
+  const hasVault = Boolean(state.facilities.gold_vault?.built);
+  const tech = computeTechBonuses(state.unlockedTechIds);
+  const doc = computeDoctrineModifiers(state.empire);
+  const fever = getFeverMultipliers(state.fever, doc.bossTimeIncomeMult);
+  return (
+    getBaseIncomeMultiplier(state.upgrades.income, hasVault) *
+    tech.shopIncomeMult *
+    doc.shopIncomeMult *
+    fever.incomeMult *
+    tech.globalAllBonusMult
+  );
+}
+
+export function getWarmRadius(state: Readonly<GameState>): number {
+  return getEffectiveWarmRadius(state);
+}
+
+export function isHqUpgradeReadyToShow(state: Readonly<GameState>): boolean {
+  if (state.hqLevel >= state.stage.hqEras.length) return false;
+  if (state.hqLevel === 1) {
+    return Boolean(state.facilities.lemonade_stand?.built);
+  }
+  return true;
+}
+
+export function getRemainingCost(
+  cost: Readonly<ItemCostMap>,
+  paid: Readonly<Partial<Record<ItemId, number>>>
+): Partial<Record<ItemId, number>> {
+  const rem: Partial<Record<ItemId, number>> = {};
+  for (const [k, req] of Object.entries(cost)) {
+    if (typeof req !== 'number' || req <= 0) continue;
+    const itemId = k as ItemId;
+    const left = Math.max(0, req - (paid[itemId] ?? 0));
+    if (left > 0) rem[itemId] = left;
+  }
+  return rem;
+}
+
+export function isCostSatisfied(
+  cost: Readonly<ItemCostMap>,
+  paid: Readonly<Partial<Record<ItemId, number>>>
+): boolean {
+  for (const [k, req] of Object.entries(cost)) {
+    if (typeof req !== 'number' || req <= 0) continue;
+    if ((paid[k as ItemId] ?? 0) < req) return false;
+  }
+  return true;
+}
+
+function findNearestHarvestableNode(
+  state: Readonly<GameState>,
+  preferredItem?: ItemId
+): ResourceNodeState | null {
+  const tier = getPlayerToolTier(state);
+  let best: ResourceNodeState | null = null;
+  let bestDist = Infinity;
+  for (const n of state.nodes) {
+    if (n.respawnTimer > 0 || n.requiredTier > tier) continue;
+    const prof = state.stage.nodeProfiles[n.kind];
+    if (preferredItem && preferredItem !== 'cash' && !prof.yields[preferredItem]) continue;
+    const d = Math.hypot(n.x - state.player.x, n.y - state.player.y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = n;
+    }
+  }
+  return best;
+}
+
+export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
+  // 1. Active base raid (non-camp raiders)
+  const baseRaiders = state.raiders.filter((r) => r.campId === null);
+  if (baseRaiders.length > 0) {
+    let best = baseRaiders[0];
+    let bestD = Infinity;
+    for (const r of baseRaiders) {
+      const d = Math.hypot(r.x - state.player.x, r.y - state.player.y);
+      if (d < bestD) {
+        bestD = d;
+        best = r;
+      }
+    }
+    return {
+      label: 'ライバル団の襲撃を撃退しろ！',
+      targetX: best.x,
+      targetY: best.y,
+      kind: 'raider',
+    };
+  }
+
+  // 2. Step 1 tutorial: lemonade stand first
+  const lemonade = state.stage.facilities.find((f) => f.id === 'lemonade_stand');
+  if (lemonade && !state.facilities.lemonade_stand.built) {
+    const rem = getRemainingCost(lemonade.cost, state.facilities.lemonade_stand.paid);
+    const needW = rem.wood ?? 0;
+    const haveW = getTotalItemCount(state.inventory, state.player.carriedStack, 'wood');
+    if (haveW >= needW) {
+      return {
+        label: `レモネード屋台を建てよう！(🪵${needW})`,
+        targetX: lemonade.padX,
+        targetY: lemonade.padY,
+        kind: 'build',
+      };
+    }
+    const node = findNearestHarvestableNode(state, 'wood');
+    if (node) {
+      return {
+        label: `木箱を叩いて廃材を集めよう (${haveW}/${needW})`,
+        targetX: node.x,
+        targetY: node.y,
+        kind: 'wood',
+      };
+    }
+  }
+
+  // 3. Unlocked unbuilt facility that can be contributed to
+  const unlockedUnbuilt = state.stage.facilities.filter(
+    (f) => f.unlockHqLevel <= state.hqLevel && !state.facilities[f.id].built
+  );
+
+  for (const f of unlockedUnbuilt) {
+    const rem = getRemainingCost(f.cost, state.facilities[f.id].paid);
+    for (const [k, need] of Object.entries(rem)) {
+      if (typeof need !== 'number' || need <= 0) continue;
+      const have = getTotalItemCount(state.inventory, state.player.carriedStack, k as ItemId);
+      if (have >= Math.min(need, k === 'cash' ? 15 : 3)) {
+        return {
+          label: `${f.shortName}を建設しよう`,
+          targetX: f.padX,
+          targetY: f.padY,
+          kind: 'build',
+        };
+      }
+    }
+  }
+
+  // 4. HQ Era Upgrade
+  if (isHqUpgradeReadyToShow(state)) {
+    const hqDef = getStage1HqDef(state.hqLevel);
+    const rem = getRemainingCost(hqDef.upgradeCost, state.hqPaid);
+    const nextDef = getStage1HqDef((state.hqLevel + 1) as typeof state.hqLevel);
+    for (const [k, need] of Object.entries(rem)) {
+      if (typeof need !== 'number' || need <= 0) continue;
+      const have = getTotalItemCount(state.inventory, state.player.carriedStack, k as ItemId);
+      if (have >= Math.min(need, k === 'cash' ? 20 : 5)) {
+        return {
+          label: `時代進化 → Era ${nextDef.level} ${nextDef.eraName}`,
+          targetX: state.stage.hqPadX,
+          targetY: state.stage.hqPadY,
+          kind: 'hq',
+        };
+      }
+    }
+  }
+
+  // 5. Pending cash pile
+  const bigCashFacility = state.stage.facilities.find(
+    (f) => state.facilities[f.id].built && state.facilities[f.id].pendingCash >= 12
+  );
+  if (bigCashFacility) {
+    const fs = state.facilities[bigCashFacility.id];
+    return {
+      label: `店のキャッシュを回収しよう (💵+${Math.floor(fs.pendingCash)})`,
+      targetX: fs.cashPileX,
+      targetY: fs.cashPileY,
+      kind: 'cash',
+    };
+  }
+
+  // 6. Clearable nearby obstacle (snow / rubble / ice wall)
+  const tier = getPlayerToolTier(state);
+  const clearableObs = state.obstacles.find((o) => !o.cleared && o.requiredTier <= tier);
+  if (clearableObs && unlockedUnbuilt.length === 0 && state.hqLevel < 6) {
+    const prof = state.stage.obstacleProfiles[clearableObs.kind];
+    return {
+      label: `${prof.name}を開拓してシマを広げよう！`,
+      targetX: clearableObs.x,
+      targetY: clearableObs.y,
+      kind: 'obstacle',
+    };
+  }
+
+  // 7. Missing resource for next facility or HQ upgrade
+  if (unlockedUnbuilt.length > 0) {
+    const f = unlockedUnbuilt[0];
+    const rem = getRemainingCost(f.cost, state.facilities[f.id].paid);
+    const missingEntry = Object.entries(rem).find(([k, need]) => {
+      if (typeof need !== 'number' || need <= 0 || k === 'cash') return false;
+      return getTotalItemCount(state.inventory, state.player.carriedStack, k as ItemId) < need;
+    });
+    if (missingEntry) {
+      const itemId = missingEntry[0] as ItemId;
+      const node = findNearestHarvestableNode(state, itemId);
+      if (node) {
+        return {
+          label: `${f.shortName}用に${getItemDef(itemId).name}を集めよう`,
+          targetX: node.x,
+          targetY: node.y,
+          kind: 'wood',
+        };
+      }
+    }
+    return {
+      label: `次の目標: ${f.shortName}`,
+      targetX: f.padX,
+      targetY: f.padY,
+      kind: 'build',
+    };
+  }
+
+  if (state.hqLevel < state.stage.hqEras.length) {
+    const nextDef = getStage1HqDef((state.hqLevel + 1) as typeof state.hqLevel);
+    return {
+      label: `次の時代へ → Era ${nextDef.level} ${nextDef.eraName}`,
+      targetX: state.stage.hqPadX,
+      targetY: state.stage.hqPadY,
+      kind: 'hq',
+    };
+  }
+
+  return {
+    label: '🚀 近未来ネオ・ちびっこ帝国 完成！全路線＆研究を極めよう',
+    targetX: state.stage.hqX,
+    targetY: state.stage.hqY,
+    kind: 'done',
+  };
+}

@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>ちびっこギャング帝国 — 裸一貫から帝国を築け！</title>
+    <title>ちびっこギャング帝国 — 原始から近未来ネオ帝国を築け！</title>
     <meta
       name="description"
-      content="ホワイトアウトサバイバルの広告のような超爽快アーケードアイドル体験！裸一貫のちびっこギャングが極寒の空き地から黄金の帝国を築き上げるオリジナルゲーム。"
+      content="貧乏人から6段階で近未来ネオ・ギャング帝国のトップへ！極寒サバイバル開拓・技術研究・5系統の帝国のかたち分岐を楽しめる2.5Dアーケードアイドル戦略ゲーム。"
     />
   </head>
   <body>
@@ -15,23 +15,60 @@
 
       <!-- Top HUD -->
       <header class="hud-top">
-        <div class="hud-resources" aria-live="polite">
-          <div class="pill pill-wood" id="pill-wood" title="廃材（背負い＋保管）">
-            <span class="pill-icon">🪵</span>
-            <span class="pill-val" id="val-wood">0</span>
-            <span class="pill-sub" id="val-carry">(0/14)</span>
+        <div class="hud-left-col">
+          <div class="hud-resources" aria-live="polite">
+            <div class="pill pill-wood" id="pill-wood" title="廃材（背負い＋保管）">
+              <span class="pill-icon">🪵</span>
+              <span class="pill-val" id="val-wood">0</span>
+              <span class="pill-sub" id="val-carry">(0/14)</span>
+            </div>
+            <div class="pill pill-scrap hidden" id="pill-scrap" title="鉄スクラップ">
+              <span class="pill-icon">🔩</span>
+              <span class="pill-val" id="val-scrap">0</span>
+            </div>
+            <div class="pill pill-ice hidden" id="pill-ice" title="極寒クリスタル氷">
+              <span class="pill-icon">🧊</span>
+              <span class="pill-val" id="val-ice">0</span>
+            </div>
+            <div class="pill pill-cash" id="pill-cash" title="キャッシュ">
+              <span class="pill-icon">💵</span>
+              <span class="pill-val" id="val-cash">0</span>
+            </div>
+            <div class="pill pill-rank" id="pill-rank" title="文明時代＆ボスランク">
+              <span class="pill-icon">👑</span>
+              <span class="pill-val" id="val-rank">Era 1 貧乏人キッズ</span>
+            </div>
+            <div class="pill pill-tool" id="pill-tool" title="現在の採掘・開拓ツール">
+              <span class="pill-val" id="val-tool">🪨 Tier 1 原始</span>
+            </div>
+            <div class="pill pill-empire" id="val-empire" title="5系統の帝国のかたち">
+              無所属ちびっこ組
+            </div>
+            <div class="pill pill-crew" id="pill-crew" title="子分・用心棒">
+              <span class="pill-icon">👥</span>
+              <span class="pill-val" id="val-crew">0</span>
+            </div>
+            <div class="pill pill-daynight" id="val-daynight" title="時間帯（夜は極寒）">
+              ☀️ 昼
+            </div>
           </div>
-          <div class="pill pill-cash" id="pill-cash" title="キャッシュ">
-            <span class="pill-icon">💵</span>
-            <span class="pill-val" id="val-cash">0</span>
-          </div>
-          <div class="pill pill-rank" id="pill-rank" title="帝国ランク">
-            <span class="pill-icon">👑</span>
-            <span class="pill-val" id="val-rank">裸一貫キッズ</span>
-          </div>
-          <div class="pill pill-crew" id="pill-crew" title="子分・用心棒">
-            <span class="pill-icon">👥</span>
-            <span class="pill-val" id="val-crew">0</span>
+
+          <!-- Survival HP / Warmth / Boss Time Strip -->
+          <div class="hud-vitals">
+            <div class="vital-meter" title="体力 (HP)">
+              <span class="vital-lbl">❤️</span>
+              <div class="vital-track"><div class="vital-fill fill-hp" id="bar-hp" style="width:100%"></div></div>
+              <span class="vital-num" id="val-hp">100/100</span>
+            </div>
+            <div class="vital-meter" title="体温（0%で凍傷ダメージ）">
+              <span class="vital-lbl">🔥</span>
+              <div class="vital-track"><div class="vital-fill fill-warmth" id="bar-warmth" style="width:100%"></div></div>
+              <span class="vital-num" id="val-warmth">100%</span>
+            </div>
+            <div class="vital-meter fever-meter" id="fever-wrap" title="連続アクションで🔥ボスタイム発動！">
+              <div class="vital-track fever-track"><div class="vital-fill fill-fever" id="bar-fever" style="width:0%"></div></div>
+              <span class="vital-num fever-txt" id="val-fever">🔥 ボスタイム (0%)</span>
+            </div>
           </div>
         </div>
 
@@ -55,53 +92,92 @@
           ⚠️ ライバル団がシマに襲来！近づいて撃退しろ！
         </div>
         <div class="alert-pill alert-cold hidden" id="cold-banner">
-          ❄️ 寒波襲来中！焚き火エリアの外は移動が遅くなるぞ！
+          ❄️ 寒波襲来中！シマの外は体温とHPが急減するぞ！
         </div>
       </div>
 
-      <!-- Bottom-Right Upgrade FAB + Controls Hint -->
+      <!-- Bottom Controls & Action FABs -->
       <div class="hud-bottom">
         <div class="controls-hint" id="controls-hint">
-          ドラッグ / WASD・矢印キーで移動（近づくと自動で採集・建設・攻撃！）
+          ドラッグ / WASD・矢印キーで移動（近づくと自動で採集・開拓・建設・戦闘！）
         </div>
-        <button id="btn-upgrades" class="upgrade-fab" type="button">
-          <span class="fab-icon">⚡</span>
-          <span>ボス強化</span>
-          <span class="fab-badge hidden" id="upgrade-badge">!</span>
-        </button>
+        <div class="fab-group">
+          <button id="btn-doctrine" class="upgrade-fab doctrine-fab hidden" type="button">
+            <span class="fab-icon">🏛️</span>
+            <span>帝国方針</span>
+            <span class="fab-badge">!</span>
+          </button>
+          <button id="btn-tech" class="upgrade-fab tech-fab" type="button">
+            <span class="fab-icon">🔬</span>
+            <span>技術研究</span>
+          </button>
+          <button id="btn-upgrades" class="upgrade-fab" type="button">
+            <span class="fab-icon">⚡</span>
+            <span>強化</span>
+            <span class="fab-badge hidden" id="upgrade-badge">!</span>
+          </button>
+        </div>
       </div>
 
-      <!-- Upgrade Drawer Modal -->
+      <!-- Upgrade & Civilization Tech Tree Modal -->
       <section class="modal-backdrop hidden" id="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
-        <div class="modal-card">
+        <div class="modal-card modal-wide">
           <div class="modal-header">
             <div>
-              <h2 id="upgrade-title">⚡ ちびっこボス強化</h2>
-              <p class="modal-sub">稼いだキャッシュで機動力・積載量・収益力をパワーアップ！</p>
+              <h2 id="upgrade-title">⚡ ボス強化 ＆ 🔬 文明技術研究</h2>
+              <p class="modal-sub">原始から近未来へ！道具ティア・防寒スーツ・自動化を研究して極寒の外周を制覇しよう。</p>
             </div>
             <button id="btn-close-upgrades" class="close-btn" type="button" aria-label="閉じる">✕</button>
           </div>
+          <div class="modal-tabs">
+            <button id="tab-upgrades" class="tab-btn tab-active" type="button">⚡ ボス基本強化</button>
+            <button id="tab-tech" class="tab-btn" type="button">🔬 技術研究ツリー（Era 1〜6）</button>
+          </div>
           <div class="upgrade-list" id="upgrade-list"></div>
+          <div class="upgrade-list hidden" id="tech-list"></div>
         </div>
       </section>
 
-      <!-- Title Overlay -->
+      <!-- 5-Path Empire Doctrine Selection Modal -->
+      <section class="modal-backdrop hidden" id="doctrine-modal" role="dialog" aria-modal="true" aria-labelledby="doctrine-title">
+        <div class="modal-card modal-doctrine">
+          <div class="modal-header">
+            <div>
+              <h2 id="doctrine-title">🏛️ 帝国のかたちを選択せよ（5系統分岐）</h2>
+              <p class="modal-sub" id="doctrine-subtitle">
+                発展の方向性によって街並み・夜間ライティング・称号・固有ボーナスが変化します。
+              </p>
+            </div>
+          </div>
+          <div class="doctrine-grid" id="doctrine-grid"></div>
+        </div>
+      </section>
+
+      <!-- Title Overlay with Nano-Banana Key Art -->
       <section class="title-overlay" id="title-overlay">
-        <div class="title-card">
-          <div class="title-kicker">ORIGINAL ARCADE-IDLE TURF BUILDER</div>
-          <h1>ちびっこギャング帝国</h1>
+        <div class="title-card title-card-rich">
+          <div class="title-keyart-wrap">
+            <img
+              src="/assets/sprites/ui/ui_title_keyart.jpg"
+              alt="ちびっこギャング帝国 キーアート"
+              class="title-keyart-img"
+            />
+            <div class="title-keyart-scrim"></div>
+            <div class="title-kicker">CIVILIZATION × ARCADE-IDLE TURF BUILDER</div>
+            <h1>ちびっこギャング帝国</h1>
+          </div>
           <p class="title-lead">
-            極寒の空き地に<strong>裸一貫</strong>で降り立ったちびっこボス。<br />
-            廃材を背負って屋台を建て、子分を雇い、ライバル団を追い払って<br />
-            <strong>黄金のちびっこ帝国タワー</strong>を築き上げろ！
+            極寒の空き地に<strong>貧乏人・原始装備</strong>で降り立ったちびっこ親分。<br />
+            寒さと外周の強敵を乗り越え、<strong>原始→近未来の6時代</strong>へ文明を進化させ、<br />
+            <strong>5系統の帝国のかたち</strong>から自分だけのネオ帝国を築き上げろ！
           </p>
           <div class="title-steps">
-            <div class="step-chip"><span>🪵</span>木箱を叩いて背負う</div>
-            <div class="step-chip"><span>🏗️</span>建設パッドに乗って建築</div>
-            <div class="step-chip"><span>💵</span>札束を回収して帝国拡大</div>
+            <div class="step-chip"><span>🪨→🚀</span>6時代 文明進化</div>
+            <div class="step-chip"><span>🥶</span>極寒サバイバル開拓</div>
+            <div class="step-chip"><span>🏛️</span>5系統 帝国ビルド</div>
           </div>
           <button id="btn-start" class="start-btn" type="button">
-            ▶ 裸一貫からスタート！
+            ▶ 貧乏人から帝国を築く！
           </button>
         </div>
       </section>
@@ -110,14 +186,14 @@
       <section class="modal-backdrop hidden" id="victory-modal" role="dialog" aria-modal="true" aria-labelledby="victory-title">
         <div class="modal-card victory-card">
           <div class="victory-crown">👑</div>
-          <h2 id="victory-title">黄金のちびっこ帝国、完成！</h2>
+          <h2 id="victory-title">近未来ネオ・ちびっこ帝国、完成！</h2>
           <p class="modal-sub">
-            裸一貫の空き地から、ついに街いちばんの「ちびっこエンペラー」へ成り上がった！
+            貧乏人の空き地から、6つの時代を駆け抜けてついに「ギャング帝国トップ」へ君臨した！
           </p>
           <div class="victory-stats" id="victory-stats"></div>
           <div class="victory-actions">
-            <button id="btn-endless" class="start-btn" type="button">エンドレスで続ける</button>
-            <button id="btn-replay" class="secondary-btn" type="button">最初から挑戦する</button>
+            <button id="btn-endless" class="start-btn" type="button">エンドレスで極める</button>
+            <button id="btn-replay" class="secondary-btn" type="button">別ルートで最初から挑戦</button>
           </div>
         </div>
       </section>
@@ -127,10 +203,10 @@
         <div class="modal-card victory-card">
           <h2 id="reset-title">最初からやり直しますか？</h2>
           <p class="modal-sub" style="margin: 8px 0 18px;">
-            現在のセーブデータを消去して、裸一貫の空き地から新しくスタートします。
+            現在のセーブデータを消去して、Era 1（原始・極寒時代）から別の帝国ルートに挑戦します。
           </p>
           <div class="victory-actions">
-            <button id="btn-confirm-reset" class="start-btn" type="button">裸一貫からやり直す</button>
+            <button id="btn-confirm-reset" class="start-btn" type="button">最初からやり直す</button>
             <button id="btn-cancel-reset" class="secondary-btn" type="button">キャンセル</button>
           </div>
         </div>

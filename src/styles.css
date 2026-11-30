@@ -568,6 +568,296 @@ body {
     grid-template-columns: 1fr;
   }
   .banner-stack {
-    top: 94px;
+    top: 126px;
+  }
+  .doctrine-grid {
+    grid-template-columns: 1fr;
   }
 }
+
+/* M1 Civilization, Survival & 5-Path Empire HUD Additions */
+.hud-left-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: calc(100vw - 108px);
+}
+
+.pill-scrap {
+  border-color: rgba(148, 163, 184, 0.55);
+  color: #e2e8f0;
+}
+
+.pill-ice {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
+.pill-tool {
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+  font-size: 12.5px;
+}
+
+.pill-empire {
+  border-color: rgba(168, 85, 247, 0.55);
+  color: #f5d0fe;
+  font-size: 12.5px;
+}
+
+.pill-daynight {
+  border-color: rgba(125, 211, 252, 0.45);
+  color: #e0f2fe;
+  font-size: 12.5px;
+}
+
+.hud-vitals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.vital-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  font-size: 11.5px;
+  font-weight: 800;
+  backdrop-filter: blur(6px);
+}
+
+.vital-track {
+  width: 66px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.vital-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.14s ease;
+}
+
+.fill-hp {
+  background: linear-gradient(90deg, #ef4444, #22c55e);
+}
+
+.fill-warmth {
+  background: linear-gradient(90deg, #38bdf8, #f97316);
+}
+
+.fill-warmth.bar-cold-danger {
+  background: #38bdf8;
+  animation: pulseAlert 0.45s ease-in-out infinite alternate;
+}
+
+.fever-meter {
+  border-color: rgba(251, 146, 60, 0.55);
+}
+
+.fever-meter.fever-active {
+  background: linear-gradient(135deg, rgba(234, 88, 12, 0.94), rgba(202, 138, 4, 0.94));
+  border-color: #fef08a;
+  box-shadow: 0 0 18px rgba(249, 115, 22, 0.75);
+}
+
+.fever-track {
+  width: 78px;
+}
+
+.fill-fever {
+  background: linear-gradient(90deg, #f59e0b, #ef4444, #fde047);
+}
+
+.banner-stack {
+  top: 108px;
+}
+
+.fab-group {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.tech-fab {
+  background: linear-gradient(180deg, #67e8f9 0%, #06b6d4 100%);
+  border-color: #164e63;
+  color: #083344;
+  box-shadow: 0 6px 0 #155e75, 0 10px 22px rgba(15, 23, 42, 0.3);
+}
+
+.doctrine-fab {
+  background: linear-gradient(180deg, #f0abfc 0%, #a855f7 100%);
+  border-color: #581c87;
+  color: #ffffff;
+  box-shadow: 0 6px 0 #6b21a8, 0 10px 22px rgba(15, 23, 42, 0.3);
+  animation: pulseAlert 0.8s ease-in-out infinite alternate;
+}
+
+.modal-wide {
+  width: min(94vw, 560px);
+}
+
+.modal-doctrine {
+  width: min(95vw, 760px);
+}
+
+.modal-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.tab-btn {
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 2px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #334155;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tab-btn.tab-active {
+  background: #0f172a;
+  border-color: #f59e0b;
+  color: #fef08a;
+}
+
+.tech-row.tech-done {
+  background: #ecfdf5;
+  border-color: #86efac;
+}
+
+.tech-cost-line {
+  margin-top: 3px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #0369a1;
+}
+
+.doctrine-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+  max-height: 64vh;
+  overflow-y: auto;
+}
+
+.doctrine-card {
+  text-align: left;
+  padding: 12px;
+  border-radius: 14px;
+  border: 2.5px solid var(--doc-color, #f59e0b);
+  background: #ffffff;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.doctrine-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.18);
+}
+
+.doctrine-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.doctrine-icon {
+  font-size: 26px;
+}
+
+.doctrine-name {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #0f172a;
+}
+
+.doctrine-score {
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.doctrine-perk-title {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: var(--doc-color, #b45309);
+}
+
+.doctrine-perk-desc {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.doctrine-decor {
+  font-size: 10.5px;
+  color: #475569;
+  background: #f8fafc;
+  padding: 5px 7px;
+  border-radius: 8px;
+}
+
+/* Title Key Art Showcase */
+.title-card-rich {
+  width: min(94vw, 560px);
+  padding: 0 22px 22px;
+  overflow: hidden;
+}
+
+.title-keyart-wrap {
+  position: relative;
+  margin: 0 -22px 16px;
+  height: 215px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding-bottom: 14px;
+}
+
+.title-keyart-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 42%;
+}
+
+.title-keyart-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.12) 0%, rgba(15, 23, 42, 0.84) 100%);
+}
+
+.title-keyart-wrap .title-kicker,
+.title-keyart-wrap h1 {
+  position: relative;
+  z-index: 2;
+  color: #ffffff;
+  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.85);
+}
+
+.stat-wide {
+  grid-column: 1 / -1;
+}
+

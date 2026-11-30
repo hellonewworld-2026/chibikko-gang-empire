@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "blenderVersion": "4.2.3 LTS",
+  "artDirection": {
+    "style": "chibi_pvc_miniature_toy",
+    "reference": "docs/references/boss_reference.jpg",
+    "camera": {
+      "type": "ORTHO",
+      "elevationDeg": 42,
+      "azimuthDeg": -35
+    },
+    "lighting": {
+      "keyColor": [1.0, 0.94, 0.86],
+      "fillColor": [0.76, 0.88, 1.0],
+      "rimColor": [1.0, 0.82, 0.56]
+    }
+  },
+  "assets": [
+    { "id": "facility_lemonade_stand", "category": "facility", "path": "facility/facility_lemonade_stand.png", "resolution": 320, "anchorX": 0.5, "anchorY": 0.78, "displayWidth": 116, "displayHeight": 116, "orthoScale": 4.4, "builder": "facility_lemonade_stand" },
+    { "id": "facility_wood_shed", "category": "facility", "path": "facility/facility_wood_shed.png", "resolution": 320, "anchorX": 0.5, "anchorY": 0.78, "displayWidth": 118, "displayHeight": 118, "orthoScale": 4.6, "builder": "facility_wood_shed" },
+    { "id": "facility_henchman_1", "category": "facility", "path": "facility/facility_henchman_1.png", "resolution": 320, "anchorX": 0.5, "anchorY": 0.78, "displayWidth": 114, "displayHeight": 114, "orthoScale": 4.5, "builder": "facility_henchman", "params": { "color": [0.15, 0.39, 0.92], "accent": [0.58, 0.77, 0.99] } },
+    { "id": "facility_pizza_stand", "category": "facility", "path": "facility/facility_pizza_stand.png", "resolution": 320, "anchorX": 0.5, "anchorY": 0.78, "displayWidth": 122, "displayHeight": 122, "orthoScale": 4.6, "builder": "facility_pizza_stand" },
+    { "id": "facility_turret_west", "category": "facility", "path": "facility/facility_turret_west.png", "resolution": 320, "anchorX": 0.5, "anchorY": 0.80, "displayWidth": 110, "displayHeight": 122, "orthoScale": 4.5, "builder": "facility_turret", "params": { "color": [0.01, 0.52, 0.78], "style": "water" } },
+    { "id": "facility_arcade_corner", "category": "facility", "path": "facility/facility_arcade_corner.png", "resolution": 320, "anchorX": 0.5, "anchorY": 0.78, "displayWidth": 124, "displayHeight": 124, "orthoScale": 4.8, "builder": "facility_arcade_corner" },
+    { "id": "facility_henchman_2", "category": "facility", "path": "facility/facility_henchman_2.png", "resolution": 320, "anchorX": 0.5, "anchorY": 0.78, "displayWidth": 114, "displayHeight": 114, "orthoScale": 4.5, "builder": "facility_henchman", "params": { "color": [0.92, 0.35, 0.05], "accent": [0.99, 0.73, 0.45] } },
+    { "id": "facility_bodyguard_post", "category": "facility", "path": "facility/facility_bodyguard_post.png", "resolution": 320, "anchorX": 0.5, "anchorY": 0.78, "displayWidth": 120, "displayHeight": 120, "orthoScale": 4.7, "builder": "facility_bodyguard_post" },
+    { "id": "facility_soda_factory", "category": "facility", "path": "facility/facility_soda_factory.png", "resolution": 384, "anchorX": 0.5, "anchorY": 0.78, "displayWidth": 138, "displayHeight": 138, "orthoScale": 5.2, "builder": "facility_soda_factory" },
+    { "id": "facility_turret_east", "category": "facility", "path": "facility/facility_turret_east.png", "resolution": 320, "anchorX": 0.5, "anchorY": 0.80, "displayWidth": 112, "displayHeight": 124, "orthoScale": 4.5, "builder": "facility_turret", "params": { "color": [0.73, 0.11, 0.11], "style": "slingshot" } },
+    { "id": "facility_henchman_3", "category": "facility", "path": "facility/facility_henchman_3.png", "resolution": 320, "anchorX": 0.5, "anchorY": 0.78, "displayWidth": 114, "displayHeight": 114, "orthoScale": 4.5, "builder": "facility_henchman", "params": { "color": [0.08, 0.50, 0.24], "accent": [0.53, 0.94, 0.67] } },
+    { "id": "facility_gold_vault", "category": "facility", "path": "facility/facility_gold_vault.png", "resolution": 384, "anchorX": 0.5, "anchorY": 0.78, "displayWidth": 140, "displayHeight": 140, "orthoScale": 5.0, "builder": "facility_gold_vault" },
+
+    { "id": "doctrine_commerce", "category": "doctrine", "path": "doctrine/doctrine_commerce.png", "resolution": 256, "anchorX": 0.5, "anchorY": 0.85, "displayWidth": 84, "displayHeight": 96, "orthoScale": 3.8, "builder": "doctrine_commerce" },
+    { "id": "doctrine_combat", "category": "doctrine", "path": "doctrine/doctrine_combat.png", "resolution": 256, "anchorX": 0.5, "anchorY": 0.85, "displayWidth": 84, "displayHeight": 96, "orthoScale": 3.8, "builder": "doctrine_combat" },
+    { "id": "doctrine_industry", "category": "doctrine", "path": "doctrine/doctrine_industry.png", "resolution": 256, "anchorX": 0.5, "anchorY": 0.85, "displayWidth": 84, "displayHeight": 96, "orthoScale": 3.8, "builder": "doctrine_industry" },
+    { "id": "doctrine_science", "category": "doctrine", "path": "doctrine/doctrine_science.png", "resolution": 256, "anchorX": 0.5, "anchorY": 0.85, "displayWidth": 84, "displayHeight": 96, "orthoScale": 3.8, "builder": "doctrine_science" },
+    { "id": "doctrine_culture", "category": "doctrine", "path": "doctrine/doctrine_culture.png", "resolution": 256, "anchorX": 0.5, "anchorY": 0.85, "displayWidth": 84, "displayHeight": 96, "orthoScale": 3.8, "builder": "doctrine_culture" },
+
+    { "id": "node_crate", "category": "node", "path": "node/node_crate.png", "resolution": 224, "anchorX": 0.5, "anchorY": 0.78, "displayWidth": 64, "displayHeight": 64, "orthoScale": 3.2, "builder": "node_crate" },
+    { "id": "node_timber", "category": "node", "path": "node/node_timber.png", "resolution": 256, "anchorX": 0.5, "anchorY": 0.78, "displayWidth": 76, "displayHeight": 72, "orthoScale": 3.5, "builder": "node_timber" },
+    { "id": "node_iron_container", "category": "node", "path": "node/node_iron_container.png", "resolution": 288, "anchorX": 0.5, "anchorY": 0.76, "displayWidth": 90, "displayHeight": 82, "orthoScale": 4.0, "builder": "node_iron_container" },
+    { "id": "node_gold_container", "category": "node", "path": "node/node_gold_container.png", "resolution": 288, "anchorX": 0.5, "anchorY": 0.76, "displayWidth": 94, "displayHeight": 86, "orthoScale": 4.0, "builder": "node_gold_container" },
+
+    { "id": "obstacle_snow_pile", "category": "obstacle", "path": "obstacle/obstacle_snow_pile.png", "resolution": 288, "anchorX": 0.5, "anchorY": 0.74, "displayWidth": 106, "displayHeight": 86, "orthoScale": 4.4, "builder": "obstacle_snow_pile" },
+    { "id": "obstacle_rubble", "category": "obstacle", "path": "obstacle/obstacle_rubble.png", "resolution": 288, "anchorX": 0.5, "anchorY": 0.74, "displayWidth": 112, "displayHeight": 90, "orthoScale": 4.6, "builder": "obstacle_rubble" },
+    { "id": "obstacle_ice_wall", "category": "obstacle", "path": "obstacle/obstacle_ice_wall.png", "resolution": 320, "anchorX": 0.5, "anchorY": 0.76, "displayWidth": 124, "displayHeight": 108, "orthoScale": 4.8, "builder": "obstacle_ice_wall" },
+
+    { "id": "item_wood", "category": "item", "path": "item/item_wood.png", "resolution": 128, "anchorX": 0.5, "anchorY": 0.6, "displayWidth": 28, "displayHeight": 20, "orthoScale": 2.4, "builder": "item_wood" },
+    { "id": "item_scrap", "category": "item", "path": "item/item_scrap.png", "resolution": 128, "anchorX": 0.5, "anchorY": 0.6, "displayWidth": 28, "displayHeight": 22, "orthoScale": 2.4, "builder": "item_scrap" },
+    { "id": "item_ice", "category": "item", "path": "item/item_ice.png", "resolution": 128, "anchorX": 0.5, "anchorY": 0.6, "displayWidth": 26, "displayHeight": 24, "orthoScale": 2.4, "builder": "item_ice" },
+    { "id": "item_cash", "category": "item", "path": "item/item_cash.png", "resolution": 128, "anchorX": 0.5, "anchorY": 0.6, "displayWidth": 26, "displayHeight": 20, "orthoScale": 2.4, "builder": "item_cash" },
+
+    { "id": "env_snow_pine", "category": "env", "path": "env/env_snow_pine.png", "resolution": 256, "anchorX": 0.5, "anchorY": 0.86, "displayWidth": 76, "displayHeight": 96, "orthoScale": 4.2, "builder": "env_snow_pine" },
+    { "id": "env_campfire_prop", "category": "env", "path": "env/env_campfire_prop.png", "resolution": 224, "anchorX": 0.5, "anchorY": 0.80, "displayWidth": 62, "displayHeight": 64, "orthoScale": 3.0, "builder": "env_campfire_prop" },
+    { "id": "env_rival_camp", "category": "env", "path": "env/env_rival_camp.png", "resolution": 320, "anchorX": 0.5, "anchorY": 0.78, "displayWidth": 116, "displayHeight": 104, "orthoScale": 4.8, "builder": "env_rival_camp" },
+
+    { "id": "hq_era1", "category": "hq", "path": "hq/hq_era1_blender.png", "resolution": 384, "anchorX": 0.5, "anchorY": 0.74, "displayWidth": 152, "displayHeight": 146, "orthoScale": 5.2, "builder": "hq_era1" },
+    { "id": "hq_era2", "category": "hq", "path": "hq/hq_era2_blender.png", "resolution": 384, "anchorX": 0.5, "anchorY": 0.74, "displayWidth": 168, "displayHeight": 162, "orthoScale": 5.4, "builder": "hq_era2" },
+    { "id": "hq_era3", "category": "hq", "path": "hq/hq_era3_blender.png", "resolution": 384, "anchorX": 0.5, "anchorY": 0.74, "displayWidth": 178, "displayHeight": 172, "orthoScale": 5.6, "builder": "hq_era3" },
+    { "id": "hq_era4", "category": "hq", "path": "hq/hq_era4_blender.png", "resolution": 384, "anchorX": 0.5, "anchorY": 0.75, "displayWidth": 192, "displayHeight": 188, "orthoScale": 5.8, "builder": "hq_era4" },
+    { "id": "hq_era5", "category": "hq", "path": "hq/hq_era5_blender.png", "resolution": 384, "anchorX": 0.5, "anchorY": 0.75, "displayWidth": 204, "displayHeight": 196, "orthoScale": 6.0, "builder": "hq_era5" },
+    { "id": "hq_era6", "category": "hq", "path": "hq/hq_era6_blender.png", "resolution": 448, "anchorX": 0.5, "anchorY": 0.78, "displayWidth": 210, "displayHeight": 236, "orthoScale": 6.6, "builder": "hq_era6" }
+  ]
+}

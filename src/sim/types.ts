@@ -1,88 +1,78 @@
-export type ResourceType = 'wood' | 'cash';
-
-export type FacilityKind =
-  | 'shop'
-  | 'generator'
-  | 'henchman'
-  | 'bodyguard'
-  | 'turret'
-  | 'vault';
-
-export interface FacilityDef {
-  id: string;
-  name: string;
-  shortName: string;
-  description: string;
-  kind: FacilityKind;
-  unlockHqLevel: number;
-  x: number;
-  y: number;
-  padX: number;
-  padY: number;
-  costWood: number;
-  costCash: number;
-  color: string;
-  accent: string;
-  /** Cash produced per service/cycle */
-  cashPerCycle?: number;
-  /** Wood produced per cycle */
-  woodPerCycle?: number;
-  /** Seconds per production/customer cycle */
-  cycleTime?: number;
-  /** Turret range in world px */
-  range?: number;
-  /** Turret damage */
-  damage?: number;
-  /** Henchman name */
-  npcName?: string;
-  npcCapColor?: string;
-}
+import type { SfxId } from '../core/audio';
+import type { MoveVector } from '../core/input';
+import type { SavedEmpirePerk } from '../core/save';
+import type { AllyId, EnemyArchetype, MobArchetype } from '../data/characters';
+import type { DoctrinePerkTier, EmpirePath } from '../data/doctrines';
+import type { CarryItemId, ItemId, ItemInventory } from '../data/items';
+import type {
+  EraLevel,
+  FacilityId,
+  ObstacleKind,
+  ResourceNodeKind,
+  StageDef,
+} from '../data/stages/types';
+import type { TechId } from '../data/techTree';
+import type { ToolTier } from '../data/tools';
+import type { UpgradeLevels } from '../data/upgrades';
 
 export interface FacilityState {
-  id: string;
+  id: FacilityId;
   built: boolean;
-  paidWood: number;
-  paidCash: number;
-  buildPopAnim: number; // 0..1 spring animation on completion
+  paid: Partial<Record<ItemId, number>>;
+  buildPopAnim: number;
   cycleTimer: number;
   turretCooldown: number;
   turretAngle: number;
   cashPileX: number;
   cashPileY: number;
-  pendingCash: number; // Visual cash stack waiting to be collected
-  pendingWood: number; // Visual wood stack waiting to be collected
+  pendingCash: number;
+  pendingWood: number;
   flashTimer: number;
 }
 
-export interface HqLevelDef {
-  level: number;
-  title: string;
-  bossRankName: string;
-  warmRadius: number;
-  upgradeWood: number;
-  upgradeCash: number;
-  roofColor: string;
-  wallColor: string;
-}
-
-export interface ResourceNode {
+export interface ResourceNodeState {
   id: string;
   x: number;
   y: number;
-  kind: 'crate' | 'timber' | 'golden';
+  kind: ResourceNodeKind;
+  zone: 1 | 2 | 3 | 4;
   hp: number;
   maxHp: number;
   respawnTimer: number;
   maxRespawn: number;
   hitShake: number;
-  woodYield: number;
-  cashYield: number;
-  zone: number;
+  requiredTier: ToolTier;
+  lockedWarnTimer: number;
+}
+
+export interface ObstacleState {
+  id: string;
+  kind: ObstacleKind;
+  x: number;
+  y: number;
+  zone: 1 | 2 | 3 | 4;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  requiredTier: ToolTier;
+  cleared: boolean;
+  hitShake: number;
+  lockedWarnTimer: number;
+}
+
+export interface RivalCampState {
+  id: string;
+  zone: 2 | 3 | 4;
+  x: number;
+  y: number;
+  cleared: boolean;
+  respawnTimer: number;
+  spawnedOnce: boolean;
 }
 
 export interface GroundPickup {
   id: number;
-  type: ResourceType;
+  type: ItemId;
   x: number;
   y: number;
   vx: number;
@@ -94,12 +84,12 @@ export interface GroundPickup {
 
 export interface FlyingItem {
   id: number;
-  type: ResourceType;
+  type: ItemId;
   startX: number;
   startY: number;
   targetX: number;
   targetY: number;
-  t: number; // 0..1
+  t: number;
   duration: number;
   arcHeight: number;
 }
@@ -144,9 +134,10 @@ export interface Projectile {
 
 export interface Customer {
   id: number;
+  archetype: MobArchetype;
   x: number;
   y: number;
-  targetFacilityId: string;
+  targetFacilityId: FacilityId;
   state: 'walking_in' | 'buying' | 'walking_out';
   timer: number;
   shirtColor: string;
@@ -159,6 +150,7 @@ export interface Customer {
 
 export interface Henchman {
   id: string;
+  allyId: AllyId;
   name: string;
   role: 'hauler' | 'bodyguard';
   x: number;
@@ -171,7 +163,7 @@ export interface Henchman {
   walkPhase: number;
   swingAnim: number;
   capColor: string;
-  carriedWood: number;
+  carriedStack: CarryItemId[];
   maxCarry: number;
   actionCooldown: number;
   state: 'idle' | 'harvest' | 'collect_cash' | 'return_wood' | 'chase_raider';
@@ -181,12 +173,19 @@ export interface Henchman {
 
 export interface Raider {
   id: number;
+  archetype: EnemyArchetype;
+  campId: string | null;
+  homeX: number;
+  homeY: number;
   x: number;
   y: number;
   vx: number;
   vy: number;
   hp: number;
   maxHp: number;
+  attackDamage: number;
+  attackRange: number;
+  attackInterval: number;
   speed: number;
   facing: number;
   walkPhase: number;
@@ -195,7 +194,7 @@ export interface Raider {
   knockbackY: number;
   attackCooldown: number;
   stolenCash: number;
-  targetFacilityId: string | null;
+  targetFacilityId: FacilityId | null;
   fleeing: boolean;
   hatColor: string;
   isBoss: boolean;
@@ -210,70 +209,90 @@ export interface Snowflake {
   phase: number;
 }
 
-export interface PlayerUpgrades {
-  speed: number;
-  carry: number;
-  power: number;
-  income: number;
-}
-
-export interface UpgradeDef {
-  key: keyof PlayerUpgrades;
-  name: string;
-  icon: string;
-  desc: string;
-  maxLevel: number;
-  baseCost: number;
-  costMult: number;
-}
-
 export interface PlayerState {
   x: number;
   y: number;
   vx: number;
   vy: number;
-  facing: number; // -1 left, 1 right
+  facing: number;
   walkPhase: number;
   swingAnim: number;
   harvestCooldown: number;
   attackCooldown: number;
   payCooldown: number;
-  carriedWood: number;
-  visualCashStack: number;
-  coldFactor: number; // 0 warm .. 1 chilly
+  carriedStack: CarryItemId[];
+  hp: number;
+  maxHp: number;
+  warmth: number;
+  coldFactor: number;
+  hitFlash: number;
+  faintRecoverTimer: number;
   stackSwayX: number;
   stackSwayY: number;
+  lockedNoticeCooldown: number;
 }
 
-export interface InputState {
-  keys: Set<string>;
-  joyActive: boolean;
-  joyOriginX: number;
-  joyOriginY: number;
-  joyCurrX: number;
-  joyCurrY: number;
-  joyVecX: number;
-  joyVecY: number;
-  pointerId: number | null;
+export interface FeverState {
+  comboCount: number;
+  comboTimer: number;
+  gauge: number;
+  activeTimer: number;
+  maxDuration: number;
+}
+
+export type DayPhase = 'dawn' | 'day' | 'dusk' | 'night';
+
+export interface DayNightState {
+  timeSec: number;
+  normalized: number;
+  phase: DayPhase;
+  nightIntensity: number;
+  coldMult: number;
+}
+
+export interface EmpireState {
+  scores: Record<EmpirePath, number>;
+  chosenPerks: SavedEmpirePerk[];
+  dominantPath: EmpirePath | null;
+  pendingDoctrineTier: DoctrinePerkTier | null;
+}
+
+export interface ObjectiveHint {
+  label: string;
+  targetX: number;
+  targetY: number;
+  kind: 'build' | 'hq' | 'wood' | 'cash' | 'raider' | 'obstacle' | 'tech' | 'done';
+}
+
+export interface SimCallbacks {
+  onSfx?: (id: SfxId, comboStep?: number) => void;
+  onSave?: (state: GameState) => void;
+  onVictory?: (state: GameState) => void;
+  onDoctrinePrompt?: (tier: DoctrinePerkTier, state: GameState) => void;
 }
 
 export interface GameState {
+  stage: StageDef;
   time: number;
-  wood: number;       // Total usable wood (carried + HQ stash)
-  stashWood: number;  // Wood deposited in HQ by henchmen / player
-  cash: number;
+  inventory: ItemInventory;
   totalCashEarned: number;
-  hqLevel: number;
-  hqPaidWood: number;
-  hqPaidCash: number;
+  hqLevel: EraLevel;
+  hqPaid: Partial<Record<ItemId, number>>;
   hqPopAnim: number;
   victoryShown: boolean;
   endlessMode: boolean;
 
   player: PlayerState;
-  upgrades: PlayerUpgrades;
-  facilities: Record<string, FacilityState>;
-  nodes: ResourceNode[];
+  upgrades: UpgradeLevels;
+  unlockedTechIds: TechId[];
+  empire: EmpireState;
+  fever: FeverState;
+  dayNight: DayNightState;
+
+  facilities: Record<FacilityId, FacilityState>;
+  nodes: ResourceNodeState[];
+  obstacles: ObstacleState[];
+  rivalCamps: RivalCampState[];
   pickups: GroundPickup[];
   flyingItems: FlyingItem[];
   particles: Particle[];
@@ -284,7 +303,6 @@ export interface GameState {
   raiders: Raider[];
   snowflakes: Snowflake[];
 
-  // Events & atmosphere
   raidTimer: number;
   raidWave: number;
   raidBannerTimer: number;
@@ -294,12 +312,12 @@ export interface GameState {
   screenShake: number;
   payComboPitch: number;
   payComboDecay: number;
+  groundCacheDirty: boolean;
 
-  // Camera
   camX: number;
   camY: number;
   camZoom: number;
-
-  // ID counter
   nextEntityId: number;
 }
+
+export type SimMoveInput = MoveVector;
