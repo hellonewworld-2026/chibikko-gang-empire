@@ -48,15 +48,18 @@ export interface LoadedSprite {
   readonly entry: SpriteManifestEntry;
 }
 
-export const DEFAULT_SPRITE_MANIFEST_URL = '/assets/sprites/manifest.json';
+export const DEFAULT_SPRITE_MANIFEST_URL = './assets/sprites/manifest.json';
 
 function joinAssetUrl(basePath: string, relativePath: string): string {
-  if (/^(https?:)?\/\//.test(relativePath) || relativePath.startsWith('/')) {
+  if (/^(https?:)?\/\//.test(relativePath)) {
     return relativePath;
   }
-  const normalizedBase = basePath.endsWith('/') ? basePath : `${basePath}/`;
-  const normalizedRel = relativePath.replace(/^\/+/, '');
-  return `${normalizedBase}${normalizedRel}`;
+  const cleanRel = relativePath.replace(/^\/+/, '');
+  const cleanBase = basePath.startsWith('./')
+    ? basePath
+    : `./${basePath.replace(/^\/+/, '')}`;
+  const normalizedBase = cleanBase.endsWith('/') ? cleanBase : `${cleanBase}/`;
+  return `${normalizedBase}${cleanRel}`;
 }
 
 function isValidManifest(value: unknown): value is SpriteManifest {
