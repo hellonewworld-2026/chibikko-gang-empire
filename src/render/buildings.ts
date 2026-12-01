@@ -232,20 +232,20 @@ export function drawHq(
     }
   }
 
-  // Era badge floating above HQ
-  const badgeY = state.hqLevel >= 6 ? -168 : -118;
-  const tagText = `Era ${hqDef.level}: ${hqDef.eraName}`;
-  ctx.font = '900 12px "Noto Sans JP", system-ui, sans-serif';
-  const tw = Math.max(120, ctx.measureText(tagText).width + 22);
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+  // Compact Era badge above HQ (subtle so it doesn't clutter)
+  const badgeY = state.hqLevel >= 6 ? -156 : -106;
+  const tagText = `Era ${hqDef.level}`;
+  ctx.font = '900 10.5px system-ui, sans-serif';
+  const tw = 52;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
   ctx.strokeStyle = domDef ? domDef.accentColor : '#facc15';
-  ctx.lineWidth = 1.8;
-  roundRectPath(ctx, -tw / 2, badgeY, tw, 22, 8);
+  ctx.lineWidth = 1.4;
+  roundRectPath(ctx, -tw / 2, badgeY, tw, 18, 7);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = '#fef08a';
   ctx.textAlign = 'center';
-  ctx.fillText(tagText, 0, badgeY + 15);
+  ctx.fillText(tagText, 0, badgeY + 12.5);
 
   ctx.restore();
 }
@@ -255,7 +255,8 @@ export function drawFacilityBuilding(
   assets: SpriteAssetManager,
   def: Readonly<FacilityDef>,
   fs: Readonly<FacilityState>,
-  time: number
+  time: number,
+  showLabel = false
 ): void {
   const pop = 1 + Math.sin(fs.buildPopAnim * Math.PI) * 0.22;
 
@@ -329,15 +330,17 @@ export function drawFacilityBuilding(
     }
   }
 
-  // Facility name label
-  ctx.font = '800 10.5px "Noto Sans JP", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  const tw = Math.max(72, ctx.measureText(def.shortName).width + 14);
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-  roundRectPath(ctx, -tw / 2, 18, tw, 17, 6);
-  ctx.fill();
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillText(def.shortName, 0, 30);
+  // Show facility label only when player is nearby (keeps world crisp and clutter-free!)
+  if (showLabel) {
+    ctx.font = '800 10px "Noto Sans JP", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    const tw = Math.max(64, ctx.measureText(def.shortName).width + 12);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    roundRectPath(ctx, -tw / 2, 18, tw, 16, 6);
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(def.shortName, 0, 29.5);
+  }
 
   ctx.restore();
 }
@@ -393,16 +396,16 @@ export function drawResourceNode(
   // Respawning stump + slow respawn progress ring
   if (node.respawnTimer > 0) {
     const ratio = 1 - node.respawnTimer / Math.max(1, node.maxRespawn);
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.30)';
     ctx.beginPath();
-    ctx.ellipse(0, 4, 20, 10, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 4, 18, 9, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.arc(0, 0, 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
+    ctx.arc(0, 0, 12, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
     ctx.stroke();
-    ctx.font = '800 9.5px system-ui, sans-serif';
+    ctx.font = '800 9px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#334155';
     ctx.fillText(`${Math.ceil(node.respawnTimer)}s`, 0, 3);
@@ -440,30 +443,33 @@ export function drawResourceNode(
 
   // Damage bar when partially harvested
   if (node.hp < node.maxHp) {
-    const bw = 38;
+    const bw = 34;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    roundRectPath(ctx, -bw / 2, -prof.radius - 20, bw, 6, 3);
+    roundRectPath(ctx, -bw / 2, -prof.radius - 16, bw, 5, 2.5);
     ctx.fill();
     ctx.fillStyle = '#facc15';
-    ctx.fillRect(-bw / 2 + 1, -prof.radius - 19, (bw - 2) * (node.hp / node.maxHp), 4);
+    ctx.fillRect(-bw / 2 + 1, -prof.radius - 15, (bw - 2) * (node.hp / node.maxHp), 3);
   }
 
-  // Tool Tier Lock badge
+  // Compact Tool Tier Lock badge (only when player is moderately near or recently warned)
   if (locked) {
-    const pulse = node.lockedWarnTimer > 0 ? 1.14 : 1;
-    ctx.save();
-    ctx.scale(pulse, pulse);
-    ctx.fillStyle = 'rgba(127, 29, 29, 0.88)';
-    ctx.strokeStyle = '#fca5a5';
-    ctx.lineWidth = 1.5;
-    roundRectPath(ctx, -24, -prof.radius - 26, 48, 17, 6);
-    ctx.fill();
-    ctx.stroke();
-    ctx.font = '900 10px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#fef2f2';
-    ctx.fillText(`🔒 T${node.requiredTier}`, 0, -prof.radius - 14);
-    ctx.restore();
+    const dPlayer = Math.hypot(state.player.x - node.x, state.player.y - node.y);
+    if (dPlayer < 260 || node.lockedWarnTimer > 0) {
+      const pulse = node.lockedWarnTimer > 0 ? 1.14 : 1;
+      ctx.save();
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = 'rgba(127, 29, 29, 0.84)';
+      ctx.strokeStyle = '#fca5a5';
+      ctx.lineWidth = 1.2;
+      roundRectPath(ctx, -20, -prof.radius - 22, 40, 15, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '900 9.5px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fef2f2';
+      ctx.fillText(`🔒T${node.requiredTier}`, 0, -prof.radius - 11.5);
+      ctx.restore();
+    }
   }
 
   ctx.restore();
@@ -507,18 +513,11 @@ export function drawObstacle(
       ctx.ellipse(0, 0, obs.radius * 0.95, obs.radius * 0.65, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.ellipse(-8, -10, obs.radius * 0.55, obs.radius * 0.38, 0, 0, Math.PI * 2);
-      ctx.fill();
     } else if (obs.kind === 'rubble') {
       roundRectPath(ctx, -obs.radius * 0.85, -obs.radius * 0.65, obs.radius * 1.7, obs.radius * 1.15, 10);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#b45309';
-      ctx.fillRect(-obs.radius * 0.6, -12, obs.radius * 1.2, 8);
     } else {
-      // ice_wall crystals
       ctx.beginPath();
       ctx.moveTo(-obs.radius * 0.85, 8);
       ctx.lineTo(-obs.radius * 0.4, -obs.radius * 0.95);
@@ -532,33 +531,28 @@ export function drawObstacle(
     ctx.restore();
   }
 
-  // Name / HP / Lock badge
+  // Show HP bar while clearing, or compact lock pill when nearby
   if (obs.hp < obs.maxHp) {
-    const bw = 54;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
-    roundRectPath(ctx, -bw / 2, -obs.radius - 16, bw, 8, 4);
+    const bw = 46;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+    roundRectPath(ctx, -bw / 2, -obs.radius - 12, bw, 6.5, 3);
     ctx.fill();
     ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(-bw / 2 + 1, -obs.radius - 15, (bw - 2) * (obs.hp / obs.maxHp), 6);
+    ctx.fillRect(-bw / 2 + 1, -obs.radius - 11, (bw - 2) * (obs.hp / obs.maxHp), 4.5);
   } else if (locked) {
-    ctx.fillStyle = 'rgba(127, 29, 29, 0.88)';
-    ctx.strokeStyle = '#fca5a5';
-    ctx.lineWidth = 1.5;
-    roundRectPath(ctx, -28, -obs.radius - 18, 56, 18, 6);
-    ctx.fill();
-    ctx.stroke();
-    ctx.font = '900 10px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#fef2f2';
-    ctx.fillText(`🔒 T${obs.requiredTier}`, 0, -obs.radius - 5);
-  } else {
-    ctx.font = '800 10px "Noto Sans JP", system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-    roundRectPath(ctx, -34, -obs.radius - 16, 68, 16, 5);
-    ctx.fill();
-    ctx.fillStyle = '#e0f2fe';
-    ctx.fillText(`⛏️ ${prof.name}`, 0, -obs.radius - 4);
+    const dPlayer = Math.hypot(state.player.x - obs.x, state.player.y - obs.y);
+    if (dPlayer < 260 || obs.lockedWarnTimer > 0) {
+      ctx.fillStyle = 'rgba(127, 29, 29, 0.84)';
+      ctx.strokeStyle = '#fca5a5';
+      ctx.lineWidth = 1.2;
+      roundRectPath(ctx, -20, -obs.radius - 14, 40, 15, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '900 9.5px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fef2f2';
+      ctx.fillText(`🔒T${obs.requiredTier}`, 0, -obs.radius - 3.5);
+    }
   }
 
   ctx.restore();
@@ -577,11 +571,11 @@ export function drawRivalCamp(
   ctx.translate(camp.x, camp.y);
 
   // Subtle territory danger ring
-  ctx.strokeStyle = camp.cleared ? 'rgba(34, 197, 94, 0.35)' : 'rgba(239, 68, 68, 0.35)';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = camp.cleared ? 'rgba(34, 197, 94, 0.25)' : 'rgba(239, 68, 68, 0.26)';
+  ctx.lineWidth = 2;
   ctx.setLineDash([8, 8]);
   ctx.beginPath();
-  ctx.arc(0, 0, def.aggroRadius * 0.55, 0, Math.PI * 2);
+  ctx.arc(0, 0, def.aggroRadius * 0.52, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
 
@@ -606,15 +600,16 @@ export function drawRivalCamp(
     ctx.globalAlpha = 1;
   }
 
-  ctx.font = '800 10px "Noto Sans JP", system-ui, sans-serif';
+  // Ultra-compact zone badge
+  ctx.font = '800 9.5px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  const lbl = camp.cleared ? `✅ 制圧済み (${Math.ceil(camp.respawnTimer)}s)` : `⚠️ Zone${def.zone} ${def.name}`;
-  const tw = Math.max(96, ctx.measureText(lbl).width + 14);
-  ctx.fillStyle = camp.cleared ? 'rgba(20, 83, 45, 0.84)' : 'rgba(127, 29, 29, 0.85)';
-  roundRectPath(ctx, -tw / 2, 16, tw, 18, 6);
+  const lbl = camp.cleared ? `✅ ${Math.ceil(camp.respawnTimer)}s` : `⚠️ Z${def.zone}`;
+  const tw = Math.max(44, ctx.measureText(lbl).width + 10);
+  ctx.fillStyle = camp.cleared ? 'rgba(20, 83, 45, 0.78)' : 'rgba(127, 29, 29, 0.78)';
+  roundRectPath(ctx, -tw / 2, 14, tw, 15, 5);
   ctx.fill();
   ctx.fillStyle = '#fef2f2';
-  ctx.fillText(lbl, 0, 29);
+  ctx.fillText(lbl, 0, 25);
 
   ctx.restore();
 }

@@ -12,6 +12,23 @@ export interface SpriteDrawOptions {
   readonly hitFlash?: boolean;
 }
 
+export interface AnimatedCharDrawOptions {
+  readonly x: number;
+  readonly y: number;
+  /** Smoothly interpolated horizontal facing in [-1, 1] for crisp 3D-like turn */
+  readonly facingVisual: number;
+  /** Movement angle in radians (0 = right, PI/2 = down/front, -PI/2 = up/back) */
+  readonly moveAngle: number;
+  /** Continuous walk animation phase */
+  readonly walkPhase: number;
+  /** Normalized movement speed ratio 0..1 */
+  readonly moveRatio: number;
+  /** 0..1 attack/harvest swing recoil */
+  readonly swingAnim?: number;
+  readonly scale?: number;
+  readonly hitFlash?: boolean;
+}
+
 export function drawManagedSprite(
   ctx: CanvasRenderingContext2D,
   assets: SpriteAssetManager,
@@ -41,6 +58,91 @@ export function drawManagedSprite(
   }
 
   ctx.drawImage(image, -dw * entry.anchorX, -dh * entry.anchorY, dw, dh);
+  ctx.restore();
+  return true;
+}
+
+/**
+ * Draws a character sprite with either:
+ * 1) Full 8-direction x N-frame 3D Blender sprite sheet (when `entry.sheet` is present), OR
+ * 2) Lively 2.5D squash-and-stretch, smooth turn interpolation, lean, and action punch.
+ */
+export function drawAnimatedCharacterSprite(
+  ctx: CanvasRenderingContext2D,
+  assets: SpriteAssetManager,
+  spriteId: string,
+  opts: AnimatedCharDrawOptions
+): boolean {
+  const loaded = assets.getSprite(spriteId);
+  if (!loaded) return false;
+
+  const { image, entry } = loaded;
+  const dw = entry.displayWidth;
+  const dh = entry.displayHeight;
+  const baseScale = opts.scale ?? 1;
+  const move = Math.max(0, Math.min(1, opts.moveRatio));
+  const swing = opts.swingAnim ?? 0;
+
+  // Elastic figure squash-and-stretch during locomotion + idle breathing
+  const strideWave = Math.sin(opts.walkPhase * 2);
+  const idleBreath = Math.sin(opts.walkPhase * 0.5) * 0.015 * (1 - move);
+  const hop = move > 0.05 ? Math.abs(Math.sin(opts.walkPhase)) * 3.6 * move : 0;
+
+  // On takeoff/apex: stretch vertically; on landing: squash horizontally
+  const squashY = 1 + strideWave * 0.065 * move + idleBreath + swing * 0.08;
+  const squashX = 1 - strideWave * 0.055 * move - idleBreath * 0.6 - swing * 0.04;
+
+  // Forward stride tilt + crisp action windup/follow-through
+  const dirSign = opts.facingVisual >= 0 ? 1 : -1;
+  const walkLean = Math.sin(opts.walkPhase) * 0.06 * move + dirSign * 0.04 * move;
+  const swingTilt = swing > 0 ? dirSign * Math.sin(swing * Math.PI) * 0.24 : 0;
+
+  ctx.save();
+  ctx.translate(opts.x, opts.y - hop);
+  ctx.rotate(walkLean + swingTilt);
+
+  if (opts.hitFlash) {
+    ctx.filter = 'brightness(1.85) saturate(1.4)';
+  }
+
+  if (entry.sheet) {
+    // 8-direction 3D rendered sprite sheet!
+    // Directions ordered clockwise starting from South/Front (PI/2):
+    // 0:S, 1:SE, 2:E, 3:NE, 4:N, 5:NW, 6:W, 7:SW
+    const dirs = Math.max(1, entry.sheet.directions);
+    const frames = Math.max(1, entry.sheet.framesPerDir);
+    const relAngle = ((Math.PI / 2 - opts.moveAngle) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+    const dirIdx = Math.round((relAngle / (Math.PI * 2)) * dirs) % dirs;
+    const frameIdx =
+      move > 0.08
+        ? Math.floor(((opts.walkPhase / (Math.PI * 2)) % 1 + 1) % 1 * frames) % frames
+        : 0;
+
+    const sxPx = frameIdx * entry.sheet.frameWidth;
+    const syPx = dirIdx * entry.sheet.frameHeight;
+
+    ctx.scale(baseScale * squashX, baseScale * squashY);
+    ctx.drawImage(
+      image,
+      sxPx,
+      syPx,
+      entry.sheet.frameWidth,
+      entry.sheet.frameHeight,
+      -dw * entry.anchorX,
+      -dh * entry.anchorY,
+      dw,
+      dh
+    );
+  } else {
+    // Smooth horizontal turn scale (avoids harsh 1-frame paper flip!)
+    const facingDefault = entry.facingDefault ?? 1;
+    const rawTurn = opts.facingVisual * facingDefault;
+    const turnScaleX = (rawTurn >= 0 ? 1 : -1) * Math.max(0.28, Math.abs(rawTurn));
+
+    ctx.scale(baseScale * squashX * turnScaleX, baseScale * squashY);
+    ctx.drawImage(image, -dw * entry.anchorX, -dh * entry.anchorY, dw, dh);
+  }
+
   ctx.restore();
   return true;
 }

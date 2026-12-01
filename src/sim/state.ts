@@ -151,6 +151,8 @@ export function spawnHenchmanForFacility(state: GameState, facilityId: FacilityI
     vx: 0,
     vy: 0,
     facing: 1,
+    facingVisual: 1,
+    moveAngle: Math.PI / 2,
     walkPhase: Math.random() * 6,
     swingAnim: 0,
     capColor: allyDef?.capColor ?? def.npcCapColor ?? '#2563eb',
@@ -174,6 +176,7 @@ export function createRaiderEntity(
 ): Raider {
   const def = ENEMIES[archetype];
   const hp = Math.round(def.baseHp * waveScale);
+  const initFacing = x < state.stage.hqX ? 1 : -1;
   return {
     id: state.nextEntityId++,
     archetype,
@@ -190,7 +193,9 @@ export function createRaiderEntity(
     attackRange: def.attackRange,
     attackInterval: def.attackCooldown,
     speed: def.speed,
-    facing: x < state.stage.hqX ? 1 : -1,
+    facing: initFacing,
+    facingVisual: initFacing,
+    moveAngle: Math.PI / 2,
     walkPhase: Math.random() * 6,
     hitFlash: 0,
     knockbackX: 0,
@@ -242,6 +247,8 @@ export function createInitialState(stage: StageDef = STAGE_1_SNOWLOT): GameState
       vx: 0,
       vy: 0,
       facing: 1,
+      facingVisual: 1,
+      moveAngle: Math.PI / 2,
       walkPhase: 0,
       swingAnim: 0,
       harvestCooldown: 0,
@@ -257,6 +264,7 @@ export function createInitialState(stage: StageDef = STAGE_1_SNOWLOT): GameState
       stackSwayX: 0,
       stackSwayY: 0,
       lockedNoticeCooldown: 0,
+      stepDustTimer: 0,
     },
     upgrades: createDefaultUpgrades(),
     unlockedTechIds: [],

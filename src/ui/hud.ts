@@ -21,6 +21,8 @@ export interface HudElements {
   elIcePill: HTMLElement;
   elIce: HTMLElement;
   elCash: HTMLElement;
+  elEraMini: HTMLElement;
+  elDayNightMini: HTMLElement;
   elRank: HTMLElement;
   elTool: HTMLElement;
   elEmpire: HTMLElement;
@@ -38,10 +40,31 @@ export interface HudElements {
   elColdBanner: HTMLElement;
   elUpgradeBadge: HTMLElement;
   elDoctrineBtn: HTMLElement;
+  elControlsHint: HTMLElement;
+  elStatusBtn: HTMLElement;
+  elStatusPopover: HTMLElement;
 }
 
 export function queryHudElements(): HudElements {
   const byId = (id: string): HTMLElement => document.getElementById(id)!;
+  const elStatusBtn = byId('btn-status');
+  const elStatusPopover = byId('status-popover');
+
+  elStatusBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    elStatusPopover.classList.toggle('hidden');
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (
+      !elStatusPopover.classList.contains('hidden') &&
+      e.target instanceof Node &&
+      !elStatusPopover.contains(e.target) &&
+      !elStatusBtn.contains(e.target)
+    ) {
+      elStatusPopover.classList.add('hidden');
+    }
+  });
+
   return {
     elWood: byId('val-wood'),
     elCarry: byId('val-carry'),
@@ -50,6 +73,8 @@ export function queryHudElements(): HudElements {
     elIcePill: byId('pill-ice'),
     elIce: byId('val-ice'),
     elCash: byId('val-cash'),
+    elEraMini: byId('val-era-mini'),
+    elDayNightMini: byId('val-daynight-mini'),
     elRank: byId('val-rank'),
     elTool: byId('val-tool'),
     elEmpire: byId('val-empire'),
@@ -67,6 +92,9 @@ export function queryHudElements(): HudElements {
     elColdBanner: byId('cold-banner'),
     elUpgradeBadge: byId('upgrade-badge'),
     elDoctrineBtn: byId('btn-doctrine'),
+    elControlsHint: byId('controls-hint'),
+    elStatusBtn,
+    elStatusPopover,
   };
 }
 
@@ -76,19 +104,23 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
   const totalIce = getTotalItemCount(state.inventory, state.player.carriedStack, 'ice');
 
   hud.elWood.textContent = String(totalWood);
-  hud.elCarry.textContent = `(${state.player.carriedStack.length}/${getPlayerMaxCarry(state)})`;
+  hud.elCarry.textContent = `${state.player.carriedStack.length}/${getPlayerMaxCarry(state)}`;
 
   hud.elScrap.textContent = String(totalScrap);
-  hud.elScrapPill.classList.toggle('hidden', totalScrap === 0 && state.hqLevel < 2);
+  hud.elScrapPill.classList.toggle('hidden', totalScrap === 0);
 
   hud.elIce.textContent = String(totalIce);
-  hud.elIcePill.classList.toggle('hidden', totalIce === 0 && state.hqLevel < 3);
+  hud.elIcePill.classList.toggle('hidden', totalIce === 0);
 
   hud.elCash.textContent = String(state.inventory.cash);
 
   const hqDef = getStage1HqDef(state.hqLevel);
-  hud.elRank.textContent = `Era ${hqDef.level} ${hqDef.bossRankName}`;
+  const dn = getDayNightVisual(state.dayNight);
+  hud.elEraMini.textContent = `Era${hqDef.level}`;
+  hud.elDayNightMini.textContent = dn.icon;
 
+  // Detailed popover fields
+  hud.elRank.textContent = `Era ${hqDef.level} ${hqDef.bossRankName}`;
   const tier = getPlayerToolTier(state);
   const toolDef = TOOLS[tier];
   hud.elTool.textContent = `${toolDef.icon} ${toolDef.shortName}`;
@@ -96,15 +128,13 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
   const domPath = state.empire.dominantPath;
   hud.elEmpire.textContent = getEmpireDisplayTitle(state.empire);
   if (domPath) {
-    hud.elEmpire.style.borderColor = DOCTRINES[domPath].themeColor;
+    hud.elStatusBtn.style.borderColor = DOCTRINES[domPath].themeColor;
   }
 
-  const dn = getDayNightVisual(state.dayNight);
   hud.elDayNight.textContent = `${dn.icon} ${dn.label}`;
+  hud.elCrew.textContent = `${state.henchmen.length}人`;
 
-  hud.elCrew.textContent = String(state.henchmen.length);
-
-  // Survival HP & Warmth bars
+  // Slim Survival Bars
   const hpPct = Math.max(0, Math.min(100, (state.player.hp / Math.max(1, state.player.maxHp)) * 100));
   hud.elHpBar.style.width = `${hpPct}%`;
   hud.elHpText.textContent = `${Math.ceil(state.player.hp)}/${state.player.maxHp}`;
@@ -114,29 +144,38 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
   hud.elWarmthText.textContent = `${Math.round(wPct)}%`;
   hud.elWarmthBar.classList.toggle('bar-cold-danger', wPct < 28);
 
-  // Fever Boss Time bar
+  // Contextual Boss Time bar: show only when actively charging (>= 12%) or active
   const feverActive = state.fever.activeTimer > 0;
-  hud.elFeverBar.style.width = `${Math.max(0, Math.min(100, state.fever.gauge))}%`;
-  hud.elFeverWrap.classList.toggle('fever-active', feverActive);
-  hud.elFeverLabel.textContent = feverActive
-    ? `🔥 ボスタイム ${state.fever.activeTimer.toFixed(1)}s！`
-    : state.fever.comboCount > 1
-    ? `🔥 コンボ ×${state.fever.comboCount} (${Math.floor(state.fever.gauge)}%)`
-    : `🔥 ボスタイム (${Math.floor(state.fever.gauge)}%)`;
+  const showFever = feverActive || state.fever.gauge >= 12 || state.fever.comboCount >= 2;
+  hud.elFeverWrap.classList.toggle('hidden', !showFever);
+  if (showFever) {
+    hud.elFeverBar.style.width = `${Math.max(0, Math.min(100, state.fever.gauge))}%`;
+    hud.elFeverWrap.classList.toggle('fever-active', feverActive);
+    hud.elFeverLabel.textContent = feverActive
+      ? `🔥 ボスタイム ${state.fever.activeTimer.toFixed(1)}s`
+      : `🔥 ×${Math.max(1, state.fever.comboCount)} (${Math.floor(state.fever.gauge)}%)`;
+  }
 
-  // Mission & Dynamic Alerts
+  // Mission & Critical Alerts
   const obj = getNextObjective(state);
   hud.elMissionText.textContent = obj.label;
 
   const baseRaidActive = state.raiders.some((r) => r.campId === null) || state.raidBannerTimer > 0;
   hud.elRaidBanner.classList.toggle('hidden', !baseRaidActive);
 
-  const coldWarning = state.blizzardActiveTimer > 0 || state.player.warmth < 30;
+  const coldWarning = state.blizzardActiveTimer > 0 || state.player.warmth < 28;
   hud.elColdBanner.classList.toggle('hidden', !coldWarning);
   if (state.player.warmth < 25) {
-    hud.elColdBanner.textContent = '🥶 凍傷危険！急いで焚き火・シマの中へ戻れ！';
+    hud.elColdBanner.textContent = '🥶 凍傷危険！シマの中へ戻れ！';
   } else {
-    hud.elColdBanner.textContent = '❄️ 寒波襲来中！シマの外は体温とHPが急減するぞ！';
+    hud.elColdBanner.textContent = '❄️ 寒波襲来中！';
+  }
+
+  // Auto-fade controls hint after player has played for 6 seconds
+  if (state.time > 6) {
+    hud.elControlsHint.classList.add('hint-faded');
+  } else {
+    hud.elControlsHint.classList.remove('hint-faded');
   }
 
   // Upgrade or Tech affordable badge

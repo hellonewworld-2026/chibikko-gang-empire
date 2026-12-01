@@ -267,14 +267,22 @@ function updatePlayer(
 
   const speedMag = Math.hypot(p.vx, p.vy);
   if (speedMag > 10) {
-    p.walkPhase += dt * (9 + speedMag * 0.025);
+    p.walkPhase += dt * (9.5 + speedMag * 0.022);
+    p.moveAngle = Math.atan2(p.vy, p.vx);
     if (Math.abs(p.vx) > 6) p.facing = p.vx > 0 ? 1 : -1;
-    if (state.fever.activeTimer > 0 && Math.random() < 0.4) {
+    p.stepDustTimer -= dt;
+    if (p.stepDustTimer <= 0) {
+      p.stepDustTimer = 0.17;
+      const dustCol = surv.inSnow ? '#f1f5f9' : '#d6c3a5';
+      spawnParticles(state, p.x - p.facing * 5, p.y + 2, dustCol, 1, 'smoke', 24);
+    }
+    if (state.fever.activeTimer > 0 && Math.random() < 0.38) {
       spawnParticles(state, p.x, p.y - 4, '#f59e0b', 1, 'star', 50);
     }
   } else {
-    p.walkPhase *= 0.85;
+    p.walkPhase += dt * 2.2;
   }
+  p.facingVisual += (p.facing - p.facingVisual) * Math.min(1, dt * 16);
 
   p.stackSwayX += (-p.vx * 0.032 - p.stackSwayX) * Math.min(1, dt * 10);
   p.stackSwayY += (-p.vy * 0.02 - p.stackSwayY) * Math.min(1, dt * 10);
@@ -713,6 +721,7 @@ function spawnCustomerForShop(state: GameState, def: FacilityDef): void {
   const startX = clamp(state.stage.hqX + Math.cos(ang) * dist, 150, state.stage.worldWidth - 150);
   const startY = clamp(state.stage.hqY + Math.sin(ang) * dist, 150, state.stage.worldHeight - 150);
 
+  const initFacing = def.x >= startX ? 1 : -1;
   state.customers.push({
     id: state.nextEntityId++,
     archetype,
@@ -723,7 +732,9 @@ function spawnCustomerForShop(state: GameState, def: FacilityDef): void {
     timer: 0,
     shirtColor: mobDef.shirtColor,
     hairColor: mobDef.hairColor,
-    facing: def.x >= startX ? 1 : -1,
+    facing: initFacing,
+    facingVisual: initFacing,
+    moveAngle: Math.atan2(def.y - startY, def.x - startX),
     walkPhase: Math.random() * 6,
     exitX: startX,
     exitY: startY,
@@ -757,6 +768,7 @@ function updateCustomers(state: GameState, dt: number, cb?: SimCallbacks): void 
         c.x += (dx / d) * speed * dt;
         c.y += (dy / d) * speed * dt;
         c.facing = dx >= 0 ? 1 : -1;
+        c.moveAngle = Math.atan2(dy, dx);
         c.walkPhase += dt * 10;
       }
     } else if (c.state === 'buying') {
@@ -785,13 +797,16 @@ function updateCustomers(state: GameState, dt: number, cb?: SimCallbacks): void 
       const d = Math.hypot(dx, dy);
       if (d < 20) {
         state.customers.splice(i, 1);
+        continue;
       } else {
         c.x += (dx / d) * (speed * 1.05) * dt;
         c.y += (dy / d) * (speed * 1.05) * dt;
         c.facing = dx >= 0 ? 1 : -1;
+        c.moveAngle = Math.atan2(dy, dx);
         c.walkPhase += dt * 10;
       }
     }
+    c.facingVisual += (c.facing - c.facingVisual) * Math.min(1, dt * 14);
   }
 }
 
@@ -807,6 +822,11 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
     h.maxCarry = (allyDef?.baseCarry ?? 6) + tech.crewCarryBonus;
     if (h.swingAnim > 0) h.swingAnim = Math.max(0, h.swingAnim - dt * 5);
     if (h.actionCooldown > 0) h.actionCooldown -= dt;
+    h.facingVisual += (h.facing - h.facingVisual) * Math.min(1, dt * 14);
+    const prevX = h.x;
+    const prevY = h.y;
+    void prevX;
+    void prevY;
 
     if (h.role === 'bodyguard') {
       // Patrol and chase nearby raiders (including raiders encroaching near turf)
@@ -1047,6 +1067,7 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
     const r = state.raiders[i];
     if (r.hitFlash > 0) r.hitFlash = Math.max(0, r.hitFlash - dt * 5);
     if (r.attackCooldown > 0) r.attackCooldown -= dt;
+    r.facingVisual += (r.facing - r.facingVisual) * Math.min(1, dt * 14);
 
     if (Math.hypot(r.knockbackX, r.knockbackY) > 4) {
       r.x = clamp(r.x + r.knockbackX * dt, 100, stage.worldWidth - 100);

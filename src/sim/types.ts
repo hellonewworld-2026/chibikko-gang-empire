@@ -143,6 +143,8 @@ export interface Customer {
   shirtColor: string;
   hairColor: string;
   facing: number;
+  facingVisual: number;
+  moveAngle: number;
   walkPhase: number;
   exitX: number;
   exitY: number;
@@ -160,6 +162,8 @@ export interface Henchman {
   vx: number;
   vy: number;
   facing: number;
+  facingVisual: number;
+  moveAngle: number;
   walkPhase: number;
   swingAnim: number;
   capColor: string;
@@ -188,6 +192,8 @@ export interface Raider {
   attackInterval: number;
   speed: number;
   facing: number;
+  facingVisual: number;
+  moveAngle: number;
   walkPhase: number;
   hitFlash: number;
   knockbackX: number;
@@ -215,6 +221,8 @@ export interface PlayerState {
   vx: number;
   vy: number;
   facing: number;
+  facingVisual: number;
+  moveAngle: number;
   walkPhase: number;
   swingAnim: number;
   harvestCooldown: number;
@@ -230,6 +238,7 @@ export interface PlayerState {
   stackSwayX: number;
   stackSwayY: number;
   lockedNoticeCooldown: number;
+  stepDustTimer: number;
 }
 
 export interface FeverState {

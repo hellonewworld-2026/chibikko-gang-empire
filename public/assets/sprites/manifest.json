@@ -23,8 +23,8 @@
       "height": 256,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 68,
-      "displayHeight": 80,
+      "displayWidth": 39,
+      "displayHeight": 46,
       "facingDefault": 1
     },
     "boss_lv2": {
@@ -36,8 +36,8 @@
       "height": 256,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 68,
-      "displayHeight": 80,
+      "displayWidth": 39,
+      "displayHeight": 46,
       "facingDefault": 1
     },
     "boss_lv3": {
@@ -49,8 +49,8 @@
       "height": 256,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 68,
-      "displayHeight": 80,
+      "displayWidth": 39,
+      "displayHeight": 46,
       "facingDefault": 1
     },
     "boss_lv4": {
@@ -62,8 +62,8 @@
       "height": 256,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 70,
-      "displayHeight": 82,
+      "displayWidth": 41,
+      "displayHeight": 48,
       "facingDefault": 1
     },
     "boss_lv5": {
@@ -75,8 +75,8 @@
       "height": 256,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 72,
-      "displayHeight": 86,
+      "displayWidth": 42,
+      "displayHeight": 50,
       "facingDefault": 1
     },
     "boss_lv6": {
@@ -88,8 +88,8 @@
       "height": 256,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 76,
-      "displayHeight": 92,
+      "displayWidth": 44,
+      "displayHeight": 53,
       "facingDefault": 1
     },
     "boss_action_lv3": {
@@ -101,8 +101,8 @@
       "height": 320,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 76,
-      "displayHeight": 76,
+      "displayWidth": 44,
+      "displayHeight": 44,
       "facingDefault": -1
     },
     "ally_pochi": {
@@ -114,8 +114,8 @@
       "height": 220,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 58,
-      "displayHeight": 66,
+      "displayWidth": 34,
+      "displayHeight": 38,
       "facingDefault": 1
     },
     "ally_tama": {
@@ -127,8 +127,8 @@
       "height": 220,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 56,
-      "displayHeight": 66,
+      "displayWidth": 32,
+      "displayHeight": 38,
       "facingDefault": 1
     },
     "ally_gori": {
@@ -140,8 +140,8 @@
       "height": 220,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 62,
-      "displayHeight": 74,
+      "displayWidth": 36,
+      "displayHeight": 43,
       "facingDefault": 1
     },
     "ally_kuro": {
@@ -153,8 +153,8 @@
       "height": 220,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 56,
-      "displayHeight": 66,
+      "displayWidth": 32,
+      "displayHeight": 38,
       "facingDefault": 1
     },
     "enemy_punk_boy": {
@@ -166,8 +166,8 @@
       "height": 220,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 58,
-      "displayHeight": 68,
+      "displayWidth": 34,
+      "displayHeight": 39,
       "facingDefault": 1
     },
     "enemy_sukeban": {
@@ -179,8 +179,8 @@
       "height": 220,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 58,
-      "displayHeight": 68,
+      "displayWidth": 34,
+      "displayHeight": 39,
       "facingDefault": 1
     },
     "enemy_rival_boss": {
@@ -192,8 +192,8 @@
       "height": 256,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 76,
-      "displayHeight": 86,
+      "displayWidth": 44,
+      "displayHeight": 50,
       "facingDefault": 1
     },
     "enemy_elite_thug": {
@@ -205,8 +205,8 @@
       "height": 256,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 66,
-      "displayHeight": 74,
+      "displayWidth": 38,
+      "displayHeight": 43,
       "facingDefault": 1
     },
     "mob_kid_boy": {
@@ -218,8 +218,8 @@
       "height": 192,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 44,
-      "displayHeight": 54,
+      "displayWidth": 26,
+      "displayHeight": 31,
       "facingDefault": 1
     },
     "mob_kid_girl": {
@@ -231,8 +231,8 @@
       "height": 192,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 44,
-      "displayHeight": 52,
+      "displayWidth": 26,
+      "displayHeight": 30,
       "facingDefault": 1
     },
     "mob_young_woman": {
@@ -244,8 +244,8 @@
       "height": 192,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 48,
-      "displayHeight": 60,
+      "displayWidth": 28,
+      "displayHeight": 35,
       "facingDefault": 1
     },
     "mob_auntie": {
@@ -257,8 +257,8 @@
       "height": 192,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 50,
-      "displayHeight": 60,
+      "displayWidth": 29,
+      "displayHeight": 35,
       "facingDefault": 1
     },
     "mob_grandpa": {
@@ -270,8 +270,8 @@
       "height": 192,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 48,
-      "displayHeight": 58,
+      "displayWidth": 28,
+      "displayHeight": 34,
       "facingDefault": 1
     },
     "mob_grandma": {
@@ -283,8 +283,8 @@
       "height": 192,
       "anchorX": 0.5,
       "anchorY": 0.92,
-      "displayWidth": 48,
-      "displayHeight": 58,
+      "displayWidth": 28,
+      "displayHeight": 34,
       "facingDefault": 1
     },
     "hq_era1": {
