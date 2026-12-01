@@ -3,6 +3,7 @@ import { getStage1HqDef, getZoneForDistance } from '../data/stages/stage1_snowlo
 import { COLD_GEARS } from '../data/tools';
 import { computeDoctrineModifiers } from './empire';
 import { getFeverMultipliers } from './fever';
+import { isTileWarm, TILE_SIZE, worldToTile, type HeatSource } from './grid';
 import { dropStackFractionOnFaint } from './stack';
 import { computeTechBonuses } from './tech';
 import type { GameState } from './types';
@@ -67,7 +68,16 @@ export function updatePlayerSurvival(state: GameState, dt: number): SurvivalTick
   const distFromHq = Math.hypot(p.x - state.stage.hqX, p.y - state.stage.hqY);
   const warmRadius = getEffectiveWarmRadius(state);
   const zone = getZoneForDistance(distFromHq, state.stage);
-  const inSnow = distFromHq > warmRadius;
+  const tile = worldToTile(state.grid.origin, p.x, p.y);
+  const heatSources: HeatSource[] = [
+    {
+      tx: state.grid.origin.hqTileX,
+      ty: state.grid.origin.hqTileY,
+      radiusTiles: Math.max(2.6, warmRadius / TILE_SIZE),
+      intensity: 1,
+    },
+  ];
+  const inSnow = !isTileWarm(state.grid, tile.tx, tile.ty, heatSources);
   const fever = getFeverMultipliers(state.fever);
   const tech = computeTechBonuses(state.unlockedTechIds);
   const doc = computeDoctrineModifiers(state.empire);

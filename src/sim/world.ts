@@ -23,6 +23,11 @@ import {
 } from './effects';
 import { addEmpireScore, computeDoctrineModifiers } from './empire';
 import { getFeverMultipliers, registerFeverAction, updateFever } from './fever';
+import {
+  getEffectiveSectorCost,
+  getSectorPadWorldPos,
+  isSectorUnlockable,
+} from './grid';
 import { findNearestObstacle, hitObstacle, resolveObstacleCollision } from './obstacles';
 import {
   addCarriedOrStash,
@@ -516,6 +521,34 @@ function updatePlayer(
             if (def.kind === 'henchman' || def.kind === 'bodyguard') {
               spawnHenchmanForFacility(state, def.id);
             }
+            cb?.onSave?.(state);
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  // 4b. Auto-pay Adjacent Locked Territory Sectors (3x3 / 5x3 Snow Clearing)
+  if (p.payCooldown <= 0) {
+    for (const sector of state.grid.sectors) {
+      if (!isSectorUnlockable(state.grid, sector)) continue;
+      const pad = getSectorPadWorldPos(state.grid, sector);
+      if (Math.hypot(p.x - pad.x, p.y - pad.y) < 62) {
+        const cost = getEffectiveSectorCost(state.grid, sector);
+        const paid = (state.grid.sectorPaid[sector.id] ??= {});
+        if (payTowardsPad(state, cost, paid, pad.x, pad.y, cb)) {
+          if (isCostSatisfied(cost, paid)) {
+            state.grid.unlockedSectorIds.push(sector.id);
+            delete state.grid.sectorPaid[sector.id];
+            if (state.grid.unlockedSectorIds.length >= 3) {
+              state.grid.freePlacementUnlocked = true;
+            }
+            state.groundCacheDirty = true;
+            cb?.onSfx?.('buildComplete');
+            state.screenShake = Math.max(state.screenShake, 5);
+            spawnCelebrationConfetti(state, pad.x, pad.y, 20);
+            spawnFloatingText(state, pad.x, pad.y - 36, `❄️ ${sector.name} を開拓！`, '#bae6fd', 1.2);
             cb?.onSave?.(state);
           }
         }
