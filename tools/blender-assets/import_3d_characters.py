@@ -25,6 +25,31 @@ SPRITES = REPO / "public" / "assets" / "sprites"
 MANIFEST = SPRITES / "manifest.json"
 
 
+def calibrate_entry(entry: dict, im: Image.Image, sh: dict) -> dict:
+    """Fit feet anchor + display size to the visible body inside padded 3D frames.
+
+    `displayWidth/Height` from the Blender spec describe the *visible* character size
+    (same as the tight-cropped PR #8 sprites), so scale them up by the padding ratio.
+    """
+    fw, fh = sh["frameWidth"], sh["frameHeight"]
+    top, bottom = fh, 0
+    for f in range(sh["cols"]):
+        bb = im.crop((f * fw, 0, (f + 1) * fw, fh)).getchannel("A").point(lambda a: 255 if a > 20 else 0).getbbox()
+        if bb:
+            top, bottom = min(top, bb[1]), max(bottom, bb[3])
+    if bottom <= top:
+        return entry
+    e = dict(entry)
+    base_w = e.pop("visibleWidth", e["displayWidth"])
+    base_h = e.pop("visibleHeight", e["displayHeight"])
+    scale = fh / (bottom - top)
+    e["visibleWidth"], e["visibleHeight"] = base_w, base_h
+    e["displayHeight"] = round(base_h * scale)
+    e["displayWidth"] = round(e["displayHeight"] * fw / fh)
+    e["anchorY"] = round(min(0.98, (bottom - 1) / fh), 3)
+    return e
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         print(__doc__)
@@ -65,8 +90,9 @@ def main() -> int:
         out = SPRITES / path
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(data)
+        entry = calibrate_entry(entry, im, sh)
         imported[cid] = entry
-        print(f"[OK] {cid}: {path} {im.size}")
+        print(f"[OK] {cid}: {path} {im.size} anchorY={entry['anchorY']} disp={entry['displayWidth']}x{entry['displayHeight']}")
 
     if errors:
         print("[WARN] Skipped:\n  " + "\n  ".join(errors))
