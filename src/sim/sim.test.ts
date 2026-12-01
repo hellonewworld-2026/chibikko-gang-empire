@@ -237,3 +237,20 @@ describe('Save V2 round-trip hydration (src/sim/state.ts)', () => {
     expect(s2.empire.dominantPath).toBe('science');
   });
 });
+
+describe('8-direction heading tracking (src/sim/world.ts)', () => {
+  it('turns henchmen/raiders toward actual displacement via shortest arc and ignores idle jitter', async () => {
+    const { snapshotPositions, applyMoveAngles } = await import('./world');
+    const e = { x: 0, y: 0, moveAngle: Math.PI / 2 };
+    const prev = snapshotPositions([e]);
+    e.x += 10; // moved east
+    for (let i = 0; i < 30; i++) applyMoveAngles([e], prev, 0.05);
+    expect(Math.cos(e.moveAngle)).toBeGreaterThan(0.99);
+
+    const idle = { x: 5, y: 5, moveAngle: 1.0 };
+    const prevIdle = snapshotPositions([idle]);
+    idle.x += 0.01;
+    applyMoveAngles([idle], prevIdle, 0.016);
+    expect(idle.moveAngle).toBe(1.0);
+  });
+});
