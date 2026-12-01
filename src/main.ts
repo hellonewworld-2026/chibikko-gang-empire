@@ -28,9 +28,8 @@ const elTitleOverlay = document.getElementById('title-overlay')!;
 const btnStart = document.getElementById('btn-start') as HTMLButtonElement;
 const btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
 
-// Preload Nano-Banana & Blender 2.5D sprite manifest (gracefully falls back if absent)
+// Preload Nano-Banana & Blender 2.5D sprite manifest in priority tiers (essential Era 1 first!)
 const assets = createSpriteAssetManager();
-void assets.loadManifest();
 
 // Use fresh V3 reboot key so players don't load stale pre-reboot Era 2 lemonade saves!
 const v3Storage: StorageLike | undefined =
@@ -49,6 +48,15 @@ const v3Storage: StorageLike | undefined =
 const loadedSave = loadSaveFromStorage(v3Storage);
 let state: GameState = loadedSave ? hydrateStateFromSave(loadedSave) : createInitialState();
 let started = false;
+let starting = false;
+
+const essentialOpeningIds = [
+  `boss_lv${state.hqLevel}`,
+  `hq_era${state.hqLevel}`,
+  'node_fallen_branch',
+  'ally_pochi',
+];
+void assets.loadManifest(essentialOpeningIds);
 
 const hud = queryHudElements({
   onSelectResourceGuide: (itemId) => {
@@ -98,17 +106,32 @@ function resizeCanvas(): void {
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
 
-function startGame(): void {
-  if (started) return;
-  started = true;
+async function startGame(): Promise<void> {
+  if (started || starting) return;
+  starting = true;
   sound.unlock();
+
+  const needsWait = essentialOpeningIds.some((id) => !assets.getSprite(id));
+  if (needsWait) {
+    const prevLabel = btnStart.textContent;
+    btnStart.disabled = true;
+    btnStart.textContent = '⏳ キャラ・マップ読込中...';
+    await assets.waitForSprites(essentialOpeningIds, 3500);
+    btnStart.disabled = false;
+    btnStart.textContent = prevLabel;
+  }
+
+  started = true;
+  starting = false;
   elTitleOverlay.classList.add('hidden');
   if (state.empire.pendingDoctrineTier) {
     modals.openDoctrineModal(state.empire.pendingDoctrineTier);
   }
 }
 
-btnStart.addEventListener('click', startGame);
+btnStart.addEventListener('click', () => {
+  void startGame();
+});
 
 btnMute.addEventListener('click', () => {
   const muted = sound.toggleMute();
