@@ -1,99 +1,150 @@
 import { describe, expect, it } from 'vitest';
 import { PRIMITIVE_TECH_IDS } from '../data/techTree';
-import { checkEra2Requirements, evaluatePrimitiveChapter, getRescuedPopulation } from './primitive';
-import { createInitialState, hydrateStateFromSave, isHqUpgradeReadyToShow, serializeStateToSave } from './state';
+import {
+  checkEra2Requirements,
+  evaluateTutorialStep,
+  getPopulationCap,
+  getRescuedPopulation,
+  isSurvivorVisible,
+  isWorldPosRevealed,
+} from './primitive';
+import {
+  checkBossUpgradeEligibility,
+  createInitialState,
+  hydrateStateFromSave,
+  isFacilityUnlockedNow,
+  isHqUpgradeReadyToShow,
+  isSectorVisibleNow,
+  purchaseBossUpgrade,
+  serializeStateToSave,
+} from './state';
 import { updateSimulation } from './world';
 
-describe('Primitive Era Reboot (src/sim/primitive.ts)', () => {
-  it('starts in Chapter 0 with low bonfire fuel, frozen survivors, and NO lemonade stand in Era 1', () => {
+describe('Primitive Era Guided Tutorial, Systematic Upgrades & Fog-of-Snow (src/sim/primitive.ts)', () => {
+  it('starts ultra-clean at Step 0: no survivors, no build pads, no distant fog nodes, no lemonade', () => {
     const state = createInitialState();
     expect(state.hqLevel).toBe(1);
-    expect(state.primitive.chapter).toBe(0);
-    expect(state.primitive.bonfireLevel).toBe(1);
+    expect(state.primitive.tutorialStep).toBe(0);
     expect(state.primitive.bonfireFuel).toBeLessThan(40);
 
-    const ch0Survivors = state.primitive.survivors.filter((s) => s.minChapter === 0);
-    expect(ch0Survivors.length).toBeGreaterThanOrEqual(3);
-
-    const lemonade = state.stage.facilities.find((f) => f.id === 'lemonade_stand')!;
-    expect(lemonade.unlockHqLevel).toBeGreaterThan(1);
-
-    const era1Facilities = state.stage.facilities.filter((f) => f.unlockHqLevel === 1);
-    expect(era1Facilities.length).toBe(10);
-    expect(isHqUpgradeReadyToShow(state)).toBe(false);
+    // Zero survivors visible at Step 0 (no instant multi-worker dump!)
+    expect(state.primitive.survivors.filter((s) => isSurvivorVisible(state, s))).toHaveLength(0);
+    // Zero build pads unlocked at Step 0
+    expect(state.stage.facilities.filter((f) => isFacilityUnlockedNow(state, f))).toHaveLength(0);
+    // Zero snow sectors visible at Step 0
+    expect(state.grid.sectors.filter((s) => isSectorVisibleNow(state, s))).toHaveLength(0);
+    // Distant outer nodes hidden under fog of snow
+    const farNode = state.nodes.find((n) => n.kind === 'gold_container')!;
+    expect(isWorldPosRevealed(state, farNode.x, farNode.y)).toBe(false);
+    // No lemonade stand in Era 1 or Era 2
+    const shop = state.stage.facilities.find((f) => f.id === 'lemonade_stand')!;
+    expect(shop.unlockHqLevel).toBeGreaterThan(1);
+    expect(shop.name).not.toContain('レモネード');
   });
 
-  it('stokes bonfire with wood, thaws frozen survivors into workers, and advances Ch 0 -> Ch 1', () => {
+  it('progresses strictly 1-by-1 through Steps 0 -> 7 and earns 1 worker at a time', () => {
     const state = createInitialState();
     state.inventory.wood = 20;
 
-    // Stand near bonfire to auto-stoke 3 times
+    // Step 0: Stoke bonfire 3 times -> advances to Step 1
     state.player.x = state.stage.hqX;
     state.player.y = state.stage.hqY + 45;
     for (let i = 0; i < 40; i++) {
       updateSimulation(state, { x: 0, y: 0 }, 0.05);
     }
     expect(state.primitive.openingWoodStoked).toBeGreaterThanOrEqual(3);
-    expect(state.primitive.bonfireFuel).toBeGreaterThan(50);
+    expect(state.primitive.tutorialStep).toBe(1);
 
-    // Rescue 2 frozen survivors by standing near each for >2.0s
-    for (const surv of state.primitive.survivors.slice(0, 2)) {
-      state.player.x = surv.x;
-      state.player.y = surv.y;
-      for (let i = 0; i < 60; i++) {
-        updateSimulation(state, { x: 0, y: 0 }, 0.05);
-      }
-      expect(surv.rescued).toBe(true);
+    // Step 1: ONLY 1 survivor (Chibita) is visible!
+    const visibleAtStep1 = state.primitive.survivors.filter((s) => isSurvivorVisible(state, s));
+    expect(visibleAtStep1.map((s) => s.id)).toEqual(['surv_1']);
+
+    // Rescue Chibita -> Step 2, ONLY straw_tent_1 unlocks!
+    state.player.x = visibleAtStep1[0].x;
+    state.player.y = visibleAtStep1[0].y;
+    for (let i = 0; i < 60; i++) {
+      updateSimulation(state, { x: 0, y: 0 }, 0.05);
     }
-    expect(getRescuedPopulation(state.primitive)).toBe(2);
-    expect(state.henchmen.length).toBe(2);
+    expect(getRescuedPopulation(state.primitive)).toBe(1);
+    expect(state.henchmen.length).toBe(1);
+    expect(state.primitive.tutorialStep).toBe(2);
+    expect(
+      state.stage.facilities.filter((f) => isFacilityUnlockedNow(state, f) && !state.facilities[f.id].built).map((f) => f.id)
+    ).toEqual(['straw_tent_1']);
 
-    // Build straw_tent_1 -> advances to Chapter 1
+    // Step 2 -> 3 -> 4 -> 5 -> 6 -> 7
     state.facilities.straw_tent_1.built = true;
-    expect(evaluatePrimitiveChapter(state)).toBe(1);
+    state.primitive.tutorialStep = evaluateTutorialStep(state);
+    expect(state.primitive.tutorialStep).toBe(3);
+
+    state.facilities.branch_camp.built = true;
+    state.primitive.tutorialStep = evaluateTutorialStep(state);
+    expect(state.primitive.tutorialStep).toBe(4);
+    // Step 4 guides strictly to East sector (sec_r1_e)
+    expect(state.grid.sectors.filter((s) => isSectorVisibleNow(state, s)).map((s) => s.id)).toEqual(['sec_r1_e']);
+
+    state.grid.unlockedSectorIds.push('sec_r1_e');
+    state.primitive.tutorialStep = evaluateTutorialStep(state);
+    expect(state.primitive.tutorialStep).toBe(5);
+    // Unlocking East sector reveals 2nd survivor (Goro)!
+    expect(state.primitive.survivors.filter((s) => isSurvivorVisible(state, s)).map((s) => s.id)).toEqual(['surv_2']);
+
+    state.facilities.stone_quarry.built = true;
+    state.primitive.tutorialStep = evaluateTutorialStep(state);
+    expect(state.primitive.tutorialStep).toBe(6);
+
+    state.primitive.bonfireLevel = 2;
+    state.primitive.tutorialStep = evaluateTutorialStep(state);
+    expect(state.primitive.tutorialStep).toBe(7);
   });
 
-  it('blocks Era 2 evolution until ALL 5 multi-conditions are satisfied', () => {
+  it('enforces systematic boss upgrade gates (no trivial early upgrades) and housing cap', () => {
     const state = createInitialState();
-    // Even with huge wood/stone/fur, Era 2 stays locked!
-    state.inventory.wood = 9999;
-    state.inventory.stone = 9999;
-    state.inventory.fur = 9999;
-    expect(isHqUpgradeReadyToShow(state)).toBe(false);
-    expect(checkEra2Requirements(state).allMet).toBe(false);
+    state.inventory.wood = 500;
+    state.inventory.stone = 500;
+    state.inventory.cash = 9999;
 
-    // Satisfy 4 of 5 -> still locked without chieftain defeat!
+    // Even with infinite resources, Boss Lv.1 upgrade is locked until Stone Workshop + Bonfire Lv.2!
+    const locked = checkBossUpgradeEligibility(state, 'power');
+    expect(locked.ok).toBe(false);
+    expect(locked.lockedByGate).toBe(true);
+    expect(purchaseBossUpgrade(state, 'power')).toBe(false);
+
+    // Unlock Bonfire Lv.2 + build Stone Workshop -> Lv.1 becomes purchasable with Wood+Stone!
+    state.primitive.bonfireLevel = 2;
+    state.facilities.stone_workshop.built = true;
+    expect(checkBossUpgradeEligibility(state, 'power').ok).toBe(true);
+    expect(purchaseBossUpgrade(state, 'power')).toBe(true);
+    expect(state.upgrades.power).toBe(1);
+
+    // Lv.2 immediately locks behind Bonfire Lv.3 + stone_tools tech!
+    expect(checkBossUpgradeEligibility(state, 'power').lockedByGate).toBe(true);
+
+    // Trade income upgrade stays locked until Era 2!
+    expect(checkBossUpgradeEligibility(state, 'income').lockedByGate).toBe(true);
+
+    // Housing cap starts at 1, expands with Straw Tents
+    expect(getPopulationCap(state)).toBe(1);
+    state.facilities.straw_tent_1.built = true;
+    expect(getPopulationCap(state)).toBe(3);
+  });
+
+  it('blocks Era 2 evolution until ALL 5 multi-conditions are met and round-trips save cleanly', () => {
+    const state = createInitialState();
     state.primitive.bonfireLevel = 5;
     for (let i = 0; i < 8; i++) state.primitive.survivors[i].rescued = true;
     state.grid.unlockedSectorIds = state.grid.sectors.slice(0, 8).map((s) => s.id);
     state.unlockedTechIds = [...PRIMITIVE_TECH_IDS];
-    expect(checkEra2Requirements(state).allMet).toBe(false);
     expect(isHqUpgradeReadyToShow(state)).toBe(false);
 
-    // Defeat Rival Chieftain -> all 5 met, Era 2 Dawn unlocks!
     state.primitive.chieftainDefeated = true;
     expect(checkEra2Requirements(state).allMet).toBe(true);
     expect(isHqUpgradeReadyToShow(state)).toBe(true);
-  });
 
-  it('round-trips primitive progress and unlocked sectors cleanly through save/load', () => {
-    const state = createInitialState();
-    state.primitive.chapter = 2;
-    state.primitive.bonfireLevel = 3;
-    state.primitive.bonfireFuel = 66;
-    state.primitive.openingWoodStoked = 5;
-    state.primitive.survivors[0].rescued = true;
-    state.grid.unlockedSectorIds = ['sec_r1_e', 'sec_r1_w', 'sec_r1_n'];
-
-    const saved = serializeStateToSave(state);
-    const restored = hydrateStateFromSave(saved);
-
-    expect(restored.primitive.chapter).toBe(2);
-    expect(restored.primitive.bonfireLevel).toBe(3);
-    expect(Math.round(restored.primitive.bonfireFuel)).toBe(66);
-    expect(getRescuedPopulation(restored.primitive)).toBe(1);
-    expect(restored.henchmen.length).toBe(1);
-    expect(restored.grid.unlockedSectorIds).toEqual(['sec_r1_e', 'sec_r1_w', 'sec_r1_n']);
-    expect(restored.grid.freePlacementUnlocked).toBe(true);
+    state.primitive.tutorialStep = 7;
+    const restored = hydrateStateFromSave(serializeStateToSave(state));
+    expect(restored.primitive.tutorialStep).toBe(7);
+    expect(restored.primitive.bonfireLevel).toBe(5);
+    expect(getRescuedPopulation(restored.primitive)).toBe(8);
   });
 });

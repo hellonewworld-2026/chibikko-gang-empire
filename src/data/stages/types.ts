@@ -70,6 +70,8 @@ export interface FacilityDef {
   readonly unlockHqLevel: EraLevel;
   /** Minimum Era 1 chapter required before this plot appears (0..4, default 0) */
   readonly minChapter?: 0 | 1 | 2 | 3 | 4;
+  /** Minimum guided tutorial step required before this plot appears (0..7) */
+  readonly minTutorialStep?: number;
   /** Grid footprint width/height in 64px tiles */
   readonly tileW?: number;
   readonly tileH?: number;
@@ -113,7 +115,7 @@ export type ResourceNodeKind = (typeof RESOURCE_NODE_KINDS)[number];
 export interface ResourceNodeProfileDef {
   readonly kind: ResourceNodeKind;
   readonly name: string;
-  readonly spriteId: 'node_crate' | 'node_timber' | 'node_iron_container' | 'node_gold_container';
+  readonly spriteId: string;
   readonly requiredTier: ToolTier;
   readonly maxHp: number;
   readonly respawnSec: number;

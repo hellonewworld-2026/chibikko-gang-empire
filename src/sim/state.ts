@@ -23,21 +23,36 @@ import {
   getBaseMaxCarry,
   getBasePlayerAttackDamage,
   getBasePlayerSpeed,
+  getSystematicUpgradeTier,
+  type UpgradeKey,
+  UPGRADE_MAP,
 } from '../data/upgrades';
 import { createInitialDayNightState } from './dayNight';
 import { computeDoctrineModifiers, resolveDominantPath } from './empire';
 import { createInitialFeverState, getFeverMultipliers } from './fever';
-import { createInitialGridState, type HeatSource, TILE_SIZE, worldToTile } from './grid';
+import {
+  createInitialGridState,
+  getSectorById,
+  getSectorPadWorldPos,
+  isSectorUnlockable,
+  type HeatSource,
+  type SectorDef,
+  TILE_SIZE,
+  worldToTile,
+} from './grid';
 import {
   BONFIRE_HEAT_TILES,
   checkEra2Requirements,
   createInitialPrimitiveState,
   getBonfireHeatIntensity,
   getBonfireUpgradeCost,
+  getPopulationCap,
   getRescuedPopulation,
+  isSurvivorVisible,
+  isWorldPosRevealed,
   type FrozenSurvivorState,
 } from './primitive';
-import { getTotalItemCount } from './stack';
+import { consumeItem, getTotalItemCount } from './stack';
 import { getEffectiveMaxHp, getEffectiveWarmRadius } from './survival';
 import { computeTechBonuses } from './tech';
 import type {
@@ -417,6 +432,7 @@ export function hydrateStateFromSave(
   if (save.primitive) {
     const sp = save.primitive;
     state.primitive.chapter = sp.chapter;
+    state.primitive.tutorialStep = sp.tutorialStep ?? (sp.chapter >= 1 ? 7 : 0);
     state.primitive.bonfireLevel = sp.bonfireLevel;
     state.primitive.bonfireFuel = sp.bonfireFuel;
     state.primitive.bonfirePaid = { ...sp.bonfirePaid };
@@ -493,6 +509,7 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
     ...(Object.keys(sectorPaid).length > 0 ? { sectorPaid } : {}),
     primitive: {
       chapter: state.primitive.chapter,
+      tutorialStep: state.primitive.tutorialStep,
       bonfireLevel: state.primitive.bonfireLevel,
       bonfireFuel: state.primitive.bonfireFuel,
       bonfirePaid: { ...state.primitive.bonfirePaid },
@@ -670,6 +687,83 @@ export function isCostSatisfied(
   return true;
 }
 
+export function isFacilityUnlockedNow(
+  state: Readonly<GameState>,
+  def: Readonly<StageDef['facilities'][number]>
+): boolean {
+  if (def.unlockHqLevel > state.hqLevel) return false;
+  if (state.hqLevel === 1) {
+    if ((def.minTutorialStep ?? 0) > state.primitive.tutorialStep) return false;
+    if ((def.minChapter ?? 0) > state.primitive.chapter) return false;
+  }
+  return true;
+}
+
+export function isSectorVisibleNow(
+  state: Readonly<GameState>,
+  sector: Readonly<SectorDef>
+): boolean {
+  if (!isSectorUnlockable(state.grid, sector)) return false;
+  if (state.hqLevel > 1) return true;
+  const step = state.primitive.tutorialStep;
+  // Steps 0..3: keep player focused on core 5x5 bonfire, 1st survivor, tent, branch camp
+  if (step < 4) return false;
+  // Step 4..6: guide specifically to East sector (sec_r1_e) first to discover Stone!
+  if (step < 7) return sector.id === 'sec_r1_e';
+  return true;
+}
+
+export interface BossUpgradeCheck {
+  readonly ok: boolean;
+  readonly lockedByGate: boolean;
+  readonly reason?: string;
+  readonly cost: ItemCostMap;
+}
+
+export function checkBossUpgradeEligibility(
+  state: Readonly<GameState>,
+  key: UpgradeKey
+): BossUpgradeCheck {
+  const def = UPGRADE_MAP[key];
+  const lvl = state.upgrades[key];
+  if (lvl >= def.maxLevel) {
+    return { ok: false, lockedByGate: false, reason: 'MAX達成', cost: {} };
+  }
+  const tier = getSystematicUpgradeTier(key, lvl);
+  if (state.hqLevel < tier.minEra || state.hqLevel < def.minEraOverall) {
+    return { ok: false, lockedByGate: true, reason: tier.lockLabel, cost: tier.cost };
+  }
+  if (tier.minBonfireLevel && state.hqLevel === 1 && state.primitive.bonfireLevel < tier.minBonfireLevel) {
+    return { ok: false, lockedByGate: true, reason: tier.lockLabel, cost: tier.cost };
+  }
+  if (tier.requiredFacility && !state.facilities[tier.requiredFacility]?.built) {
+    return { ok: false, lockedByGate: true, reason: tier.lockLabel, cost: tier.cost };
+  }
+  if (tier.requiredTech && !state.unlockedTechIds.includes(tier.requiredTech)) {
+    return { ok: false, lockedByGate: true, reason: tier.lockLabel, cost: tier.cost };
+  }
+  for (const [k, req] of Object.entries(tier.cost)) {
+    if (typeof req !== 'number' || req <= 0) continue;
+    const itemId = k as ItemId;
+    const have = getTotalItemCount(state.inventory, state.player.carriedStack, itemId);
+    if (have < req) {
+      return { ok: false, lockedByGate: false, reason: `${getItemDef(itemId).icon}${req} 不足`, cost: tier.cost };
+    }
+  }
+  return { ok: true, lockedByGate: false, cost: tier.cost };
+}
+
+export function purchaseBossUpgrade(state: GameState, key: UpgradeKey): boolean {
+  const check = checkBossUpgradeEligibility(state, key);
+  if (!check.ok) return false;
+  for (const [k, req] of Object.entries(check.cost)) {
+    if (typeof req !== 'number' || req <= 0) continue;
+    consumeItem(state.player.carriedStack, state.inventory, k as ItemId, req);
+  }
+  state.upgrades[key] += 1;
+  return true;
+}
+
 export function findNearestHarvestableNode(
   state: Readonly<GameState>,
   preferredItem?: ItemId
@@ -679,6 +773,7 @@ export function findNearestHarvestableNode(
   let bestDist = Infinity;
   for (const n of state.nodes) {
     if (n.respawnTimer > 0 || n.requiredTier > tier) continue;
+    if (!isWorldPosRevealed(state, n.x, n.y)) continue;
     const prof = state.stage.nodeProfiles[n.kind];
     if (preferredItem && preferredItem !== 'cash' && !prof.yields[preferredItem]) continue;
     const d = Math.hypot(n.x - state.player.x, n.y - state.player.y);
@@ -725,26 +820,27 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
     };
   }
 
-  // 2. Era 1 — Whiteout-Survival-style Opening & Primitive Chapter Objectives
+  // 2. Era 1 — Strict Guided Step-by-Step Tutorial (Steps 0..6) & Systematic Expansion (Step 7+)
   if (state.hqLevel === 1) {
     const prim = state.primitive;
     const haveWood = getTotalItemCount(state.inventory, state.player.carriedStack, 'wood');
-    const rescued = getRescuedPopulation(prim);
+    const haveStone = getTotalItemCount(state.inventory, state.player.carriedStack, 'stone');
+    const step = prim.tutorialStep;
 
     // Emergency: Bonfire almost out!
-    if (prim.bonfireFuel < 22) {
+    if (prim.bonfireFuel < 20 && step >= 1) {
       if (haveWood >= 1) {
         return {
-          label: '🔥 焚き火を消すな！中央の焚き火に薪をくべろ！',
+          label: '🔥 焚き火が消えそうだ！中央の焚き火に薪をくべろ！',
           targetX: state.stage.hqX,
-          targetY: state.stage.hqY + 52,
+          targetY: state.stage.hqY + 46,
           kind: 'hq',
         };
       }
       const branch = findNearestHarvestableNode(state, 'wood');
       if (branch) {
         return {
-          label: '🔥 焚き火を消すな！落ち枝を拾ってくべろ',
+          label: '🔥 焚き火の薪が足りない！落ち枝を拾え！',
           targetX: branch.x,
           targetY: branch.y,
           kind: 'wood',
@@ -752,20 +848,20 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
       }
     }
 
-    // Chapter 0 Step 1: Stoke bonfire 3 times
-    if (prim.chapter === 0 && prim.openingWoodStoked < 3) {
+    // Step 0: Gather fallen branches & stoke bonfire 3 times
+    if (step === 0) {
       if (haveWood >= 1) {
         return {
-          label: `🔥 焚き火を消すな！薪をくべよう (${prim.openingWoodStoked}/3)`,
+          label: `① 中央の焚き火に近づいて薪をくべよう (${prim.openingWoodStoked}/3)`,
           targetX: state.stage.hqX,
-          targetY: state.stage.hqY + 52,
+          targetY: state.stage.hqY + 46,
           kind: 'hq',
         };
       }
       const branch = findNearestHarvestableNode(state, 'wood');
       if (branch) {
         return {
-          label: `🔥 焚き火を消すな！落ち枝を拾おう (${prim.openingWoodStoked}/3)`,
+          label: `① 落ち枝に近づいて薪を拾おう (${prim.openingWoodStoked}/3)`,
           targetX: branch.x,
           targetY: branch.y,
           kind: 'wood',
@@ -773,54 +869,198 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
       }
     }
 
-    // Chapter 0 Step 2: Rescue 2 frozen survivors
-    if (prim.chapter === 0 && rescued < 2) {
-      const frozen = prim.survivors.find((s) => !s.rescued && s.minChapter === 0);
-      if (frozen) {
+    // Step 1: Rescue 1st lone survivor (Chibita)
+    if (step === 1) {
+      const surv1 = prim.survivors.find((s) => s.id === 'surv_1' && !s.rescued);
+      if (surv1) {
         return {
-          label: `🧊 凍えた仲間「${frozen.name}」に近づいて解凍救出 (${rescued}/2)`,
-          targetX: frozen.x,
-          targetY: frozen.y,
+          label: `② 凍えた仲間「${surv1.name}」に近づいて解凍救出しよう`,
+          targetX: surv1.x,
+          targetY: surv1.y,
           kind: 'build',
         };
       }
     }
 
-    // Chapter 0 Step 3: Build first Straw Tent
-    const tent1 = state.stage.facilities.find((f) => f.id === 'straw_tent_1');
-    if (tent1 && !state.facilities.straw_tent_1.built) {
-      const rem = getRemainingCost(tent1.cost, state.facilities.straw_tent_1.paid);
+    // Step 2: Build 1st Straw Tent
+    if (step === 2) {
+      const tent1 = state.stage.facilities.find((f) => f.id === 'straw_tent_1');
+      if (tent1 && !state.facilities.straw_tent_1.built) {
+        const rem = getRemainingCost(tent1.cost, state.facilities.straw_tent_1.paid);
+        const needW = rem.wood ?? 0;
+        if (haveWood >= needW) {
+          return {
+            label: `③ わらテント①の枠に立って建てよう！(🪵${needW})`,
+            targetX: tent1.padX,
+            targetY: tent1.padY,
+            kind: 'build',
+          };
+        }
+        const branch = findNearestHarvestableNode(state, 'wood');
+        if (branch) {
+          return {
+            label: `③ わらテント①用の枝を集めよう (🪵${haveWood}/${needW})`,
+            targetX: branch.x,
+            targetY: branch.y,
+            kind: 'wood',
+          };
+        }
+      }
+    }
+
+    // Step 3: Build Branch Camp
+    if (step === 3) {
+      const camp = state.stage.facilities.find((f) => f.id === 'branch_camp');
+      if (camp && !state.facilities.branch_camp.built) {
+        const rem = getRemainingCost(camp.cost, state.facilities.branch_camp.paid);
+        const needW = rem.wood ?? 0;
+        if (haveWood >= Math.min(needW, 4)) {
+          return {
+            label: `④ 枝拾い小屋を建てて薪集めを自動化しよう (残り🪵${needW})`,
+            targetX: camp.padX,
+            targetY: camp.padY,
+            kind: 'build',
+          };
+        }
+        const branch = findNearestHarvestableNode(state, 'wood');
+        if (branch) {
+          return {
+            label: `④ 枝拾い小屋用の枝を集めよう (🪵${haveWood}/${needW})`,
+            targetX: branch.x,
+            targetY: branch.y,
+            kind: 'wood',
+          };
+        }
+      }
+    }
+
+    // Step 4: Expand East snow sector to discover Stone!
+    if (step === 4) {
+      const east = getSectorById(state.grid, 'sec_r1_e');
+      if (east && !state.grid.unlockedSectorIds.includes('sec_r1_e')) {
+        const pad = getSectorPadWorldPos(state.grid, east);
+        const paid = state.grid.sectorPaid['sec_r1_e']?.wood ?? 0;
+        const needW = Math.max(0, (east.baseCost.wood ?? 10) - paid);
+        if (haveWood >= Math.min(needW, 4)) {
+          return {
+            label: `⑤ 東の雪区画（🔒東の雪原）に立って除雪しよう！(残り🪵${needW})`,
+            targetX: pad.x,
+            targetY: pad.y,
+            kind: 'obstacle',
+          };
+        }
+        const branch = findNearestHarvestableNode(state, 'wood');
+        if (branch) {
+          return {
+            label: `⑤ 東区画の除雪用に枝を集めよう (🪵${haveWood}/${needW})`,
+            targetX: branch.x,
+            targetY: branch.y,
+            kind: 'wood',
+          };
+        }
+      }
+    }
+
+    // Step 5: Rescue 2nd survivor if nearby or mine Stone & build Stone Quarry!
+    if (step === 5) {
+      const quarry = state.stage.facilities.find((f) => f.id === 'stone_quarry');
+      if (quarry && !state.facilities.stone_quarry.built) {
+        const rem = getRemainingCost(quarry.cost, state.facilities.stone_quarry.paid);
+        const needS = rem.stone ?? 0;
+        const needW = rem.wood ?? 0;
+        if ((needS > 0 && haveStone >= Math.min(needS, 3)) || (needW > 0 && haveWood >= Math.min(needW, 5))) {
+          return {
+            label: `⑥ 石切り場に資材を運んで建てよう！(🪵${needW} 🪨${needS})`,
+            targetX: quarry.padX,
+            targetY: quarry.padY,
+            kind: 'build',
+          };
+        }
+        if (needS > 0 && haveStone < needS) {
+          const rock = findNearestHarvestableNode(state, 'stone');
+          if (rock) {
+            return {
+              label: `⑥ 東の岩場を叩いて石を集めよう (🪨${haveStone}/${needS})`,
+              targetX: rock.x,
+              targetY: rock.y,
+              kind: 'wood',
+            };
+          }
+        }
+        const branch = findNearestHarvestableNode(state, 'wood');
+        if (branch) {
+          return {
+            label: `⑥ 石切り場用の枝を集めよう (🪵${haveWood}/${needW})`,
+            targetX: branch.x,
+            targetY: branch.y,
+            kind: 'wood',
+          };
+        }
+      }
+    }
+
+    // Step 6: CRYSTAL-CLEAR Bonfire Lv.2 upgrade instruction!
+    if (step === 6 && prim.bonfireLevel < 2) {
+      const bCost = getBonfireUpgradeCost(1)!;
+      const rem = getRemainingCost(bCost, prim.bonfirePaid);
       const needW = rem.wood ?? 0;
-      if (haveWood >= needW) {
+      const needS = rem.stone ?? 0;
+      if ((needW > 0 && haveWood >= Math.min(needW, 5)) || (needS > 0 && haveStone >= Math.min(needS, 3))) {
         return {
-          label: `⛺ 最初のわらテントを建てよう！(🪵${needW})`,
-          targetX: tent1.padX,
-          targetY: tent1.padY,
-          kind: 'build',
+          label: `⑦ 焚き火の下の🔥パッドに立って「焚き火 Lv.2」に強化しよう！(🪵${needW} 🪨${needS})`,
+          targetX: state.stage.hqPadX,
+          targetY: state.stage.hqPadY,
+          kind: 'hq',
         };
+      }
+      if (needS > 0 && haveStone < needS) {
+        const rock = findNearestHarvestableNode(state, 'stone');
+        if (rock) {
+          return {
+            label: `⑦ 焚き火Lv.2用の石を集めよう (🪨${haveStone}/${needS})`,
+            targetX: rock.x,
+            targetY: rock.y,
+            kind: 'wood',
+          };
+        }
       }
       const branch = findNearestHarvestableNode(state, 'wood');
       if (branch) {
         return {
-          label: `🪵 わらテント用の枝を集めよう (${haveWood}/${needW})`,
+          label: `⑦ 焚き火Lv.2用の薪を集めよう (🪵${haveWood}/${needW})`,
           targetX: branch.x,
           targetY: branch.y,
           kind: 'wood',
+        };
+      }
+    }
+
+    // Step 7+: Suggest rescuing a visible survivor if housing cap allows!
+    const pop = getRescuedPopulation(prim);
+    const popCap = getPopulationCap(state);
+    if (pop < popCap) {
+      const visSurv = prim.survivors.find((s) => isSurvivorVisible(state, s));
+      if (visSurv) {
+        return {
+          label: `🧊 開拓区画の「${visSurv.name}」を解凍して仲間にしよう (👥${pop}/${popCap})`,
+          targetX: visSurv.x,
+          targetY: visSurv.y,
+          kind: 'build',
         };
       }
     }
 
     // Chapter 1-4: Bonfire upgrade when ready
     const bonfireCost = getBonfireUpgradeCost(prim.bonfireLevel);
-    if (prim.chapter >= 1 && bonfireCost) {
+    if (step >= 7 && bonfireCost && prim.bonfireLevel < prim.chapter + 2) {
       const rem = getRemainingCost(bonfireCost, prim.bonfirePaid);
       const canContribute = Object.entries(rem).some(([k, need]) => {
         if (typeof need !== 'number' || need <= 0) return false;
-        return getTotalItemCount(state.inventory, state.player.carriedStack, k as ItemId) >= Math.min(need, 4);
+        return getTotalItemCount(state.inventory, state.player.carriedStack, k as ItemId) >= Math.min(need, 5);
       });
-      if (canContribute && prim.bonfireLevel < prim.chapter + 2) {
+      if (canContribute) {
         return {
-          label: `🔥 大焚き火を Lv.${prim.bonfireLevel + 1} へ強化しよう`,
+          label: `🔥 焚き火の下パッドで「大焚き火 Lv.${prim.bonfireLevel + 1}」へ強化しよう`,
           targetX: state.stage.hqPadX,
           targetY: state.stage.hqPadY,
           kind: 'hq',
@@ -844,10 +1084,7 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
 
   // 3. Unlocked unbuilt facility that can be contributed to
   const unlockedUnbuilt = state.stage.facilities.filter(
-    (f) =>
-      f.unlockHqLevel <= state.hqLevel &&
-      (state.hqLevel > 1 || (f.minChapter ?? 0) <= state.primitive.chapter) &&
-      !state.facilities[f.id].built
+    (f) => isFacilityUnlockedNow(state, f) && !state.facilities[f.id].built
   );
 
   for (const f of unlockedUnbuilt) {

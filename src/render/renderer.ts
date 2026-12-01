@@ -1,5 +1,6 @@
 import type { SpriteAssetManager } from '../core/assets';
 import type { JoystickVisualState } from '../core/input';
+import { isSurvivorVisible, isWorldPosRevealed } from '../sim/primitive';
 import { getNextObjective, getWarmRadius } from '../sim/state';
 import type { GameState } from '../sim/types';
 import {
@@ -72,22 +73,24 @@ export class GameRenderer {
       });
     }
 
-    // Rival camps
+    // Rival camps (hidden under fog of snow until nearby in Era 1)
     for (const camp of state.rivalCamps) {
+      if (!isWorldPosRevealed(state, camp.x, camp.y)) continue;
       renderables.push({
         y: camp.y + 8,
         draw: (c) => drawRivalCamp(c, assets, camp, state),
       });
     }
 
-    // Central HQ (6-Era miniature diorama + 5-Path Empire decorations)
+    // Central HQ (Stone-age Bonfire -> 6-Era miniature diorama)
     renderables.push({
       y: state.stage.hqY + 20,
       draw: (c) => drawHq(c, assets, state),
     });
 
-    // Resource nodes
+    // Resource nodes (respect Fog of Snow during Era 1 so starting screen is ultra-clean!)
     for (const node of state.nodes) {
+      if (!isWorldPosRevealed(state, node.x, node.y)) continue;
       if (node.respawnTimer > 0) {
         drawResourceNode(ctx, assets, node, state);
       } else {
@@ -98,9 +101,9 @@ export class GameRenderer {
       }
     }
 
-    // Obstacles (snow_pile / rubble / ice_wall)
+    // Obstacles (hidden under fog of snow during early Era 1)
     for (const obs of state.obstacles) {
-      if (obs.cleared) continue;
+      if (obs.cleared || !isWorldPosRevealed(state, obs.x, obs.y)) continue;
       renderables.push({
         y: obs.y + 12,
         draw: (c) => drawObstacle(c, assets, obs, state),
@@ -130,9 +133,9 @@ export class GameRenderer {
       }
     }
 
-    // Frozen survivors waiting to be thawed & rescued!
+    // Frozen survivors waiting to be thawed & rescued (1 at a time!)
     for (const surv of state.primitive.survivors) {
-      if (surv.rescued || surv.minChapter > state.primitive.chapter) continue;
+      if (!isSurvivorVisible(state, surv)) continue;
       renderables.push({
         y: surv.y + 6,
         draw: (c) => drawFrozenSurvivor(c, assets, surv, state.time),
