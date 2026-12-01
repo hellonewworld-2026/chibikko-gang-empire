@@ -103,8 +103,16 @@ export function updateSimulation(
   updateResourceNodesAndObstacles(state, clampedDt);
   updateFacilities(state, clampedDt, cb);
   updateCustomers(state, clampedDt, cb);
+  const henchPrev = snapshotPositions(state.henchmen);
   updateHenchmen(state, clampedDt, cb);
+  applyMoveAngles(state.henchmen, henchPrev, clampedDt);
+  const raiderPrev = snapshotPositions(state.raiders);
   updateRivalCampsAndRaids(state, clampedDt, cb);
+  applyMoveAngles(
+    state.raiders.filter((r) => Math.hypot(r.knockbackX, r.knockbackY) <= 4),
+    raiderPrev,
+    clampedDt
+  );
   updateProjectiles(state, clampedDt, cb);
   updatePickups(state, clampedDt, cb);
   updateFlyingItems(state, clampedDt);
@@ -113,6 +121,39 @@ export function updateSimulation(
   const camLerp = 1 - Math.exp(-7.5 * clampedDt);
   state.camX += (state.player.x - state.camX) * camLerp;
   state.camY += (state.player.y - state.camY) * camLerp;
+}
+
+interface Movable {
+  x: number;
+  y: number;
+  moveAngle: number;
+}
+
+export function snapshotPositions<T extends Movable>(list: readonly T[]): Map<T, { x: number; y: number }> {
+  const m = new Map<T, { x: number; y: number }>();
+  for (const e of list) m.set(e, { x: e.x, y: e.y });
+  return m;
+}
+
+/** Derive a smoothed heading from real displacement so 8-direction 3D sheets pick the right row. */
+export function applyMoveAngles<T extends Movable>(
+  list: readonly T[],
+  prev: Map<T, { x: number; y: number }>,
+  dt: number
+): void {
+  if (dt <= 0) return;
+  const k = Math.min(1, dt * 12);
+  for (const e of list) {
+    const p = prev.get(e);
+    if (!p) continue;
+    const dx = e.x - p.x;
+    const dy = e.y - p.y;
+    if (dx * dx + dy * dy < (6 * dt) * (6 * dt)) continue;
+    const target = Math.atan2(dy, dx);
+    let diff = target - e.moveAngle;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    e.moveAngle += diff * k;
+  }
 }
 
 function updateWeather(state: GameState, dt: number): void {
