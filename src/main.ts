@@ -6,7 +6,10 @@ import { createGameLoop } from './core/loop';
 import {
   clearSaveFromStorage,
   loadSaveFromStorage,
+  SAVE_KEY_V2,
+  SAVE_KEY_V3,
   writeSaveToStorage,
+  type StorageLike,
 } from './core/save';
 import { GameRenderer } from './render/renderer';
 import {
@@ -29,8 +32,21 @@ const btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
 const assets = createSpriteAssetManager();
 void assets.loadManifest();
 
-// Load SaveSchemaV2 (automatically migrates legacy v1 save if present)
-const loadedSave = loadSaveFromStorage();
+// Use fresh V3 reboot key so players don't load stale pre-reboot Era 2 lemonade saves!
+const v3Storage: StorageLike | undefined =
+  typeof window !== 'undefined' && window.localStorage
+    ? {
+        getItem: (k) => (k === SAVE_KEY_V2 ? window.localStorage.getItem(SAVE_KEY_V3) : null),
+        setItem: (k, v) => {
+          if (k === SAVE_KEY_V2) window.localStorage.setItem(SAVE_KEY_V3, v);
+        },
+        removeItem: (k) => {
+          if (k === SAVE_KEY_V2) window.localStorage.removeItem(SAVE_KEY_V3);
+        },
+      }
+    : undefined;
+
+const loadedSave = loadSaveFromStorage(v3Storage);
 let state: GameState = loadedSave ? hydrateStateFromSave(loadedSave) : createInitialState();
 let started = false;
 
@@ -43,11 +59,11 @@ const hud = queryHudElements({
 const renderer = new GameRenderer();
 
 function persistState(): void {
-  writeSaveToStorage(serializeStateToSave(state));
+  writeSaveToStorage(serializeStateToSave(state), v3Storage);
 }
 
 function resetGameRun(): void {
-  clearSaveFromStorage();
+  clearSaveFromStorage(v3Storage);
   state = createInitialState();
   modals.closeAll();
   syncHud(hud, state);

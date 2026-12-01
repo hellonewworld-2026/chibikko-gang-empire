@@ -6,7 +6,6 @@ import type { FacilityDef } from '../data/stages/types';
 import {
   getEffectiveSectorCost,
   getSectorPadWorldPos,
-  isSectorUnlockable,
   TILE_SIZE,
 } from '../sim/grid';
 import { getBonfireUpgradeCost, type FrozenSurvivorState } from '../sim/primitive';
@@ -14,7 +13,9 @@ import { getTotalItemCount } from '../sim/stack';
 import {
   getPlayerToolTier,
   getRemainingCost,
+  isFacilityUnlockedNow,
   isHqUpgradeReadyToShow,
+  isSectorVisibleNow,
 } from '../sim/state';
 import type {
   FacilityState,
@@ -48,56 +49,54 @@ export function drawConstructionPads(
 ): void {
   const pulse = 1 + Math.sin(state.time * 4.2) * 0.03;
 
-  // Adjacent locked territory sectors (shown from Chapter 1+ so Ch 0 focuses on bonfire & survivors)
-  if (state.hqLevel > 1 || state.primitive.chapter >= 1) {
-    for (const sector of state.grid.sectors) {
-      if (!isSectorUnlockable(state.grid, sector)) continue;
-      const cost = getEffectiveSectorCost(state.grid, sector);
-      const paid = state.grid.sectorPaid[sector.id] ?? {};
-      const rem = getRemainingCost(cost, paid);
-      const progress = computeCostProgress(cost, paid);
-      const pad = getSectorPadWorldPos(state.grid, sector);
-      drawSinglePad(
-        ctx,
-        state,
-        pad.x,
-        pad.y,
-        `🔒 ${sector.name}`,
-        rem,
-        progress,
-        pulse,
-        '#0284c7',
-        'sector'
-      );
-    }
+  // Adjacent locked territory sectors (strictly guided: East sector at Step 4, all at Step 7+)
+  for (const sector of state.grid.sectors) {
+    if (!isSectorVisibleNow(state, sector)) continue;
+    const cost = getEffectiveSectorCost(state.grid, sector);
+    const paid = state.grid.sectorPaid[sector.id] ?? {};
+    const rem = getRemainingCost(cost, paid);
+    const progress = computeCostProgress(cost, paid);
+    const pad = getSectorPadWorldPos(state.grid, sector);
+    drawSinglePad(
+      ctx,
+      state,
+      pad.x,
+      pad.y,
+      `🔒 ${sector.name}`,
+      rem,
+      progress,
+      pulse,
+      '#0284c7',
+      'sector'
+    );
   }
 
-  // Unlocked unbuilt facility pads (gated by Era AND Chapter in Era 1)
+  // Unlocked unbuilt facility pads (strictly guided step-by-step in Era 1!)
   for (const def of state.stage.facilities) {
     const fs = state.facilities[def.id];
-    if (fs.built || def.unlockHqLevel > state.hqLevel) continue;
-    if (state.hqLevel === 1 && (def.minChapter ?? 0) > state.primitive.chapter) continue;
+    if (fs.built || !isFacilityUnlockedNow(state, def)) continue;
     const rem = getRemainingCost(def.cost, fs.paid);
     const progress = computeCostProgress(def.cost, fs.paid);
     drawSinglePad(ctx, state, def.padX, def.padY, def.shortName, rem, progress, pulse, def.color, 'facility');
   }
 
-  // Era 1 Bonfire Upgrade Pad (Lv 1 -> Lv 5, shown from Chapter 1+ until Lv 5)
+  // Era 1 Bonfire Upgrade Pad (Lv 1 -> Lv 5, unmistakable label from Step 6+)
   if (
     state.hqLevel === 1 &&
-    state.primitive.chapter >= 1 &&
+    state.primitive.tutorialStep >= 6 &&
     state.primitive.bonfireLevel < 5
   ) {
     const bonfireCost = getBonfireUpgradeCost(state.primitive.bonfireLevel);
     if (bonfireCost) {
       const rem = getRemainingCost(bonfireCost, state.primitive.bonfirePaid);
       const progress = computeCostProgress(bonfireCost, state.primitive.bonfirePaid);
+      const nextLv = state.primitive.bonfireLevel + 1;
       drawSinglePad(
         ctx,
         state,
         state.stage.hqPadX,
         state.stage.hqPadY,
-        `🔥 焚き火 Lv.${state.primitive.bonfireLevel + 1}`,
+        nextLv === 2 ? '🔥 焚き火 Lv.2（ここに立つ）' : `🔥 焚き火 Lv.${nextLv}`,
         rem,
         progress,
         pulse,
@@ -248,7 +247,7 @@ export function drawHq(
   const { hqX, hqY } = state.stage;
   const hqDef = getStage1HqDef(state.hqLevel);
   const pop = 1 + Math.sin(state.hqPopAnim * Math.PI) * 0.16;
-  const domPath = state.empire.dominantPath;
+  const domPath = state.hqLevel >= 2 ? state.empire.dominantPath : null;
   const domDef = domPath ? DOCTRINES[domPath] : null;
 
   ctx.save();
@@ -343,23 +342,31 @@ export function drawHq(
     }
   }
 
-  // Era 1 shows Bonfire Lv + live Fuel gauge (no Era badge during Ch 0 opening!)
+  // Era 1 shows Bonfire Lv + live Fuel gauge (plus explicit Lv.2 upgrade hint at Step 6!)
   if (state.hqLevel === 1) {
     const fuel = Math.max(0, Math.min(100, state.primitive.bonfireFuel));
     const low = fuel < 28;
-    const badgeY = -108;
-    const tw = 82;
-    ctx.fillStyle = low ? 'rgba(127, 29, 29, 0.88)' : 'rgba(15, 23, 42, 0.78)';
-    ctx.strokeStyle = low ? '#f87171' : '#fb923c';
+    const isLv2Prompt = state.primitive.tutorialStep === 6 && state.primitive.bonfireLevel === 1;
+    const badgeY = -102;
+    const labelTxt = isLv2Prompt
+      ? '🔥 焚き火 Lv.1（下でLv.2！）'
+      : `🔥 焚き火 Lv.${state.primitive.bonfireLevel}`;
+    ctx.font = '900 10px "Noto Sans JP", system-ui, sans-serif';
+    const tw = Math.max(84, ctx.measureText(labelTxt).width + 18);
+    ctx.fillStyle = low
+      ? 'rgba(127, 29, 29, 0.88)'
+      : isLv2Prompt
+      ? 'rgba(154, 52, 18, 0.90)'
+      : 'rgba(15, 23, 42, 0.78)';
+    ctx.strokeStyle = low ? '#f87171' : isLv2Prompt ? '#fde047' : '#fb923c';
     ctx.lineWidth = 1.6;
     roundRectPath(ctx, -tw / 2, badgeY, tw, 24, 7);
     ctx.fill();
     ctx.stroke();
 
-    ctx.font = '900 10px "Noto Sans JP", system-ui, sans-serif';
-    ctx.fillStyle = low ? '#fecaca' : '#fed7aa';
+    ctx.fillStyle = low ? '#fecaca' : isLv2Prompt ? '#fef08a' : '#fed7aa';
     ctx.textAlign = 'center';
-    ctx.fillText(`🔥 焚き火 Lv.${state.primitive.bonfireLevel}`, 0, badgeY + 10.5);
+    ctx.fillText(labelTxt, 0, badgeY + 10.5);
 
     // Mini fuel bar
     const bw = tw - 12;

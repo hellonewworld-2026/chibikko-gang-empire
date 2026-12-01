@@ -4,6 +4,7 @@ import type { EraLevel, FacilityId } from '../data/stages/types';
 import type { TechId } from '../data/techTree';
 import type { UpgradeKey } from '../data/upgrades';
 
+export const SAVE_KEY_V3 = 'chibikko_gang_empire_save_v3';
 export const SAVE_KEY_V2 = 'chibikko_gang_empire_save_v2';
 export const LEGACY_SAVE_KEY_V1 = 'chibikko_gang_empire_save_v1';
 export const DEFAULT_STAGE_ID = 'stage1_snowlot';
@@ -117,6 +118,7 @@ export interface SavedFacilityState {
 
 export interface SavedPrimitiveState {
   chapter: 0 | 1 | 2 | 3 | 4;
+  tutorialStep?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
   bonfireLevel: 1 | 2 | 3 | 4 | 5;
   bonfireFuel: number;
   bonfirePaid: Partial<Record<ItemId, number>>;
@@ -388,6 +390,7 @@ export function sanitizeSaveV2(raw: unknown): SaveSchemaV2 {
     }
     primitive = {
       chapter: sanitizeClampedInt(rp['chapter'], 0, 4, 0) as 0 | 1 | 2 | 3 | 4,
+      tutorialStep: sanitizeClampedInt(rp['tutorialStep'], 0, 7, 0) as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7,
       bonfireLevel: sanitizeClampedInt(rp['bonfireLevel'], 1, 5, 1) as 1 | 2 | 3 | 4 | 5,
       bonfireFuel: sanitizeClampedFloat(rp['bonfireFuel'], 0, 100, 28),
       bonfirePaid: sanitizePartialItemRecord(rp['bonfirePaid']),

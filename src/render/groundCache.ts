@@ -1,12 +1,11 @@
 import { DOCTRINES } from '../data/doctrines';
 import {
   computeTileWarmth,
-  isSectorUnlockable,
   isTileUnlocked,
   TILE_SIZE,
   tileToWorldTopLeft,
 } from '../sim/grid';
-import { getActiveHeatSources } from '../sim/state';
+import { getActiveHeatSources, isSectorVisibleNow } from '../sim/state';
 import type { GameState } from '../sim/types';
 
 export class GroundCache {
@@ -163,26 +162,24 @@ export class GroundCache {
     }
     ctx.restore();
 
-    // 5. Dashed highlight borders around adjacent unlockable snow sectors (Ch 1+)
-    if (state.hqLevel > 1 || state.primitive.chapter >= 1) {
-      ctx.save();
-      for (const sector of grid.sectors) {
-        if (!isSectorUnlockable(grid, sector)) continue;
-        const topLeft = tileToWorldTopLeft(origin, sector.rect.tx, sector.rect.ty);
-        const sw = sector.rect.w * TILE_SIZE;
-        const sh = sector.rect.h * TILE_SIZE;
+    // 5. Dashed highlight borders strictly around sectors visible at the current step
+    ctx.save();
+    for (const sector of grid.sectors) {
+      if (!isSectorVisibleNow(state, sector)) continue;
+      const topLeft = tileToWorldTopLeft(origin, sector.rect.tx, sector.rect.ty);
+      const sw = sector.rect.w * TILE_SIZE;
+      const sh = sector.rect.h * TILE_SIZE;
 
-        ctx.fillStyle = 'rgba(14, 165, 233, 0.08)';
-        ctx.fillRect(topLeft.x + 2, topLeft.y + 2, sw - 4, sh - 4);
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.08)';
+      ctx.fillRect(topLeft.x + 2, topLeft.y + 2, sw - 4, sh - 4);
 
-        ctx.strokeStyle = 'rgba(2, 132, 199, 0.52)';
-        ctx.lineWidth = 2.5;
-        ctx.setLineDash([8, 6]);
-        ctx.strokeRect(topLeft.x + 3, topLeft.y + 3, sw - 6, sh - 6);
-      }
-      ctx.setLineDash([]);
-      ctx.restore();
+      ctx.strokeStyle = 'rgba(2, 132, 199, 0.52)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 6]);
+      ctx.strokeRect(topLeft.x + 3, topLeft.y + 3, sw - 6, sh - 6);
     }
+    ctx.setLineDash([]);
+    ctx.restore();
 
     // 6. Connecting dirt paths from central bonfire to built facilities
     ctx.strokeStyle = domDef ? `${domDef.pavingColor}48` : 'rgba(161, 121, 72, 0.32)';

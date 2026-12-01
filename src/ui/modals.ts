@@ -2,9 +2,11 @@ import { sound } from '../core/audio';
 import { DOCTRINE_LIST, type DoctrinePerkTier, type EmpirePath } from '../data/doctrines';
 import { getItemDef, type ItemId } from '../data/items';
 import { TECH_TREE } from '../data/techTree';
-import { getUpgradeCost, UPGRADES } from '../data/upgrades';
+import { UPGRADES } from '../data/upgrades';
 import { spawnCelebrationConfetti, spawnFloatingText } from '../sim/effects';
 import { chooseDoctrinePerk, computeDoctrineModifiers, getEmpireDisplayTitle } from '../sim/empire';
+import { getTotalItemCount } from '../sim/stack';
+import { checkBossUpgradeEligibility, purchaseBossUpgrade } from '../sim/state';
 import { canUnlockTech, getEffectiveTechCost, purchaseTech } from '../sim/tech';
 import type { GameState } from '../sim/types';
 
@@ -170,8 +172,19 @@ export class ModalController {
     for (const def of UPGRADES) {
       const lvl = state.upgrades[def.key];
       const isMax = lvl >= def.maxLevel;
-      const cost = getUpgradeCost(def, lvl);
-      const canAfford = !isMax && state.inventory.cash >= cost;
+      const check = checkBossUpgradeEligibility(state, def.key);
+
+      const costHtml = isMax
+        ? 'MAX'
+        : Object.entries(check.cost)
+            .filter(([, req]) => typeof req === 'number' && req > 0)
+            .map(([k, req]) => {
+              const itemId = k as ItemId;
+              const have = getTotalItemCount(state.inventory, state.player.carriedStack, itemId);
+              const ok = have >= (req as number);
+              return `<span style="color:${ok ? '#bbf7d0' : '#fecaca'}">${getItemDef(itemId).icon}${Math.min(have, req as number)}/${req}</span>`;
+            })
+            .join(' ');
 
       const row = document.createElement('div');
       row.className = 'upgrade-row';
@@ -181,19 +194,18 @@ export class ModalController {
           <div>
             <div class="upgrade-name">${def.name}<span class="upgrade-lvl">Lv.${lvl}/${def.maxLevel}</span></div>
             <div class="upgrade-desc">${def.desc}</div>
+            ${check.lockedByGate && check.reason ? `<div class="upgrade-desc" style="color:#f59e0b;font-weight:700">🔒 ${check.reason}</div>` : ''}
           </div>
         </div>
-        <button class="buy-btn" type="button" ${canAfford ? '' : 'disabled'}>
-          ${isMax ? 'MAX' : `💵 ${cost}`}
+        <button class="buy-btn" type="button" ${check.ok ? '' : 'disabled'}>
+          ${isMax ? 'MAX' : check.lockedByGate ? '🔒 未解放' : costHtml}
         </button>
       `;
 
       const buyBtn = row.querySelector('.buy-btn') as HTMLButtonElement;
       buyBtn.addEventListener('click', () => {
-        if (isMax || state.inventory.cash < cost) return;
+        if (!purchaseBossUpgrade(state, def.key)) return;
         sound.unlock();
-        state.inventory.cash -= cost;
-        state.upgrades[def.key] += 1;
         sound.playUpgrade();
         spawnFloatingText(
           state,

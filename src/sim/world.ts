@@ -26,15 +26,19 @@ import { getFeverMultipliers, registerFeverAction, updateFever } from './fever';
 import {
   getEffectiveSectorCost,
   getSectorPadWorldPos,
-  isSectorUnlockable,
 } from './grid';
 import { findNearestObstacle, hitObstacle, resolveObstacleCollision } from './obstacles';
 import {
   CHAPTER_TITLES,
   evaluatePrimitiveChapter,
+  evaluateTutorialStep,
   FUEL_PER_WOOD,
   getBonfireFuelBurnPerSec,
   getBonfireUpgradeCost,
+  getPopulationCap,
+  getRescuedPopulation,
+  isSurvivorVisible,
+  isWorldPosRevealed,
   THAW_DURATION_SEC,
 } from './primitive';
 import {
@@ -56,7 +60,9 @@ import {
   getRemainingCost,
   getWarmRadius,
   isCostSatisfied,
+  isFacilityUnlockedNow,
   isHqUpgradeReadyToShow,
+  isSectorVisibleNow,
   spawnEnemiesForCamp,
   spawnHenchmanForFacility,
   spawnRescuedSurvivorWorker,
@@ -204,11 +210,20 @@ function updatePrimitiveEra(state: GameState, dt: number, cb?: SimCallbacks): vo
     }
   }
 
-  // 3. Thaw nearby frozen survivors (stand near them for 2.0s to rescue!)
+  // 3. Thaw nearby visible frozen survivors (gated by housing cap!)
+  const pop = getRescuedPopulation(prim);
+  const popCap = getPopulationCap(state);
   for (const surv of prim.survivors) {
-    if (surv.rescued || surv.minChapter > prim.chapter) continue;
+    if (!isSurvivorVisible(state, surv)) continue;
     const d = Math.hypot(p.x - surv.x, p.y - surv.y);
     if (d < 74) {
+      if (pop >= popCap) {
+        if (p.lockedNoticeCooldown <= 0) {
+          p.lockedNoticeCooldown = 2.0;
+          spawnFloatingText(state, surv.x, surv.y - 44, '⛺ テントが足りない！人口上限を上げよう', '#fca5a5', 1.05);
+        }
+        continue;
+      }
       surv.thawProgress = Math.min(1, surv.thawProgress + dt / THAW_DURATION_SEC);
       if (Math.random() < dt * 10) {
         spawnParticles(state, surv.x, surv.y - 12, '#bae6fd', 2, 'circle', 55);
@@ -218,7 +233,7 @@ function updatePrimitiveEra(state: GameState, dt: number, cb?: SimCallbacks): vo
         spawnRescuedSurvivorWorker(state, surv);
         cb?.onSfx?.('buildComplete');
         spawnCelebrationConfetti(state, surv.x, surv.y - 10, 22);
-        spawnFloatingText(state, surv.x, surv.y - 44, `🎉 ${surv.name} を救出した！`, '#fde047', 1.2);
+        spawnFloatingText(state, surv.x, surv.y - 44, `🎉 ${surv.name} が仲間になった！`, '#fde047', 1.2);
         cb?.onSave?.(state);
       }
     } else if (surv.thawProgress > 0) {
@@ -226,7 +241,19 @@ function updatePrimitiveEra(state: GameState, dt: number, cb?: SimCallbacks): vo
     }
   }
 
-  // 4. Advance Era 1 chapters monotonically (0 -> 4)
+  // 4. Advance guided tutorial steps (0 -> 7)
+  const nextStep = evaluateTutorialStep(state);
+  if (nextStep > prim.tutorialStep) {
+    prim.tutorialStep = nextStep;
+    state.groundCacheDirty = true;
+    cb?.onSfx?.('buildComplete');
+    if (nextStep === 7) {
+      spawnFloatingText(state, state.stage.hqX, state.stage.hqY - 78, '🔥 チュートリアル完了！部族を拡大せよ！', '#fde047', 1.25);
+    }
+    cb?.onSave?.(state);
+  }
+
+  // 5. Advance Era 1 chapters monotonically (0 -> 4)
   const nextChapter = evaluatePrimitiveChapter(state);
   if (nextChapter > prim.chapter) {
     prim.chapter = nextChapter;
@@ -518,6 +545,7 @@ function updatePlayer(
       let bestD = 76;
       for (const n of state.nodes) {
         if (n.respawnTimer > 0) continue;
+        if (!isWorldPosRevealed(state, n.x, n.y)) continue;
         const d = Math.hypot(n.x - p.x, n.y - p.y);
         if (d < bestD) {
           bestD = d;
@@ -613,12 +641,11 @@ function updatePlayer(
     }
   }
 
-  // 4. Auto-pay Facility Construction Pads (gated by Era AND Chapter in Era 1)
+  // 4. Auto-pay Facility Construction Pads (strictly gated by Era, Chapter & Tutorial Step)
   if (p.payCooldown <= 0) {
     for (const def of stage.facilities) {
       const fs = state.facilities[def.id];
-      if (fs.built || def.unlockHqLevel > state.hqLevel) continue;
-      if (state.hqLevel === 1 && (def.minChapter ?? 0) > state.primitive.chapter) continue;
+      if (fs.built || !isFacilityUnlockedNow(state, def)) continue;
       if (Math.hypot(p.x - def.padX, p.y - def.padY) < 58) {
         if (payTowardsPad(state, def.cost, fs.paid, def.padX, def.padY, cb)) {
           if (isCostSatisfied(def.cost, fs.paid)) {
@@ -641,10 +668,10 @@ function updatePlayer(
     }
   }
 
-  // 4b. Auto-pay Adjacent Locked Territory Sectors (3x3 / 5x3 Snow Clearing, Ch 1+)
-  if (p.payCooldown <= 0 && (state.hqLevel > 1 || state.primitive.chapter >= 1)) {
+  // 4b. Auto-pay Adjacent Locked Territory Sectors (Step 4: East sector first, Step 7+: all adjacent)
+  if (p.payCooldown <= 0) {
     for (const sector of state.grid.sectors) {
-      if (!isSectorUnlockable(state.grid, sector)) continue;
+      if (!isSectorVisibleNow(state, sector)) continue;
       const pad = getSectorPadWorldPos(state.grid, sector);
       if (Math.hypot(p.x - pad.x, p.y - pad.y) < 62) {
         const cost = getEffectiveSectorCost(state.grid, sector);
@@ -669,13 +696,13 @@ function updatePlayer(
     }
   }
 
-  // 4c. Era 1 Bonfire Upgrade Pad (Lv 1 -> Lv 5, decoupled from Era!)
+  // 4c. Era 1 Bonfire Upgrade Pad (Lv 1 -> Lv 5, crystal-clear from Step 6 onward!)
   if (
     p.payCooldown <= 0 &&
     state.hqLevel === 1 &&
-    state.primitive.chapter >= 1 &&
+    state.primitive.tutorialStep >= 6 &&
     state.primitive.bonfireLevel < 5 &&
-    state.primitive.bonfireFuel >= 45
+    state.primitive.bonfireFuel >= 18
   ) {
     const bonfireCost = getBonfireUpgradeCost(state.primitive.bonfireLevel);
     if (bonfireCost && Math.hypot(p.x - stage.hqPadX, p.y - stage.hqPadY) < stage.hqPadRadius) {

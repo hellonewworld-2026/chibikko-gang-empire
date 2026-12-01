@@ -2,7 +2,7 @@ import { DOCTRINES } from '../data/doctrines';
 import type { ItemId } from '../data/items';
 import { getStage1HqDef } from '../data/stages/stage1_snowlot';
 import { TOOLS } from '../data/tools';
-import { getUpgradeCost, UPGRADES } from '../data/upgrades';
+import { UPGRADES } from '../data/upgrades';
 import { getDayNightVisual } from '../sim/dayNight';
 import { computeDoctrineModifiers, getEmpireDisplayTitle } from '../sim/empire';
 import {
@@ -10,10 +10,12 @@ import {
   ERA2_MIN_BONFIRE,
   ERA2_MIN_POP,
   ERA2_MIN_SECTORS,
+  getPopulationCap,
   getRescuedPopulation,
 } from '../sim/primitive';
 import { getTotalItemCount } from '../sim/stack';
 import {
+  checkBossUpgradeEligibility,
   getNextObjective,
   getPlayerMaxCarry,
   getPlayerToolTier,
@@ -181,9 +183,11 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
   hud.elMeatPill.classList.toggle('pill-guide-active', state.resourceGuideItemId === 'meat');
   hud.elFurPill.classList.toggle('pill-guide-active', state.resourceGuideItemId === 'fur');
 
-  // Progressive resource reveal (Ch 0: Wood + Fuel only! Ch 1: +Stone & Pop! Ch 2: +Meat & Fur! Era 2: +Cash!)
+  const step = state.primitive.tutorialStep;
+
+  // Progressive resource reveal: Step 0-3 Wood+Fuel only -> Step 4+ Stone -> Ch 2+ Meat/Fur -> Era 2+ Cash!
   hud.elStone.textContent = String(totalStone);
-  hud.elStonePill.classList.toggle('hidden', isEra1 && ch < 1 && totalStone === 0);
+  hud.elStonePill.classList.toggle('hidden', isEra1 && step < 4 && totalStone === 0);
 
   hud.elMeat.textContent = String(totalMeat);
   hud.elMeatPill.classList.toggle('hidden', isEra1 && ch < 2 && totalMeat === 0);
@@ -199,10 +203,11 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
     hud.elFuelPill.classList.toggle('pill-danger', fuelPct < 28);
   }
 
-  // Tribe population pill (Ch 1+ or once first survivor rescued)
+  // Tribe population / housing cap pill (shows once 1st survivor rescued!)
   const pop = getRescuedPopulation(state.primitive);
-  hud.elPop.textContent = `${pop}`;
-  hud.elPopPill.classList.toggle('hidden', isEra1 && ch < 1 && pop === 0);
+  const popCap = getPopulationCap(state);
+  hud.elPop.textContent = `${pop}/${popCap}`;
+  hud.elPopPill.classList.toggle('hidden', isEra1 && pop === 0);
 
   hud.elScrap.textContent = String(totalScrap);
   hud.elScrapPill.classList.toggle('hidden', totalScrap === 0);
@@ -214,10 +219,11 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
   hud.elCash.textContent = String(state.inventory.cash);
   hud.elCashPill.classList.toggle('hidden', isEra1);
 
-  // Progressive button reveal: hide Era/Research/Upgrades in Ch 0 so the opening is ultra-clean
-  hud.elStatusBtn.classList.toggle('hidden', isEra1 && ch === 0);
-  hud.elTechBtn.classList.toggle('hidden', isEra1 && ch < 1);
-  hud.elUpgradesBtn.classList.toggle('hidden', isEra1 && ch < 2);
+  // Progressive button reveal: clean tutorial -> Research on Bonfire Lv.2 -> Boss Upgrades on Stone Workshop!
+  const workshopBuilt = Boolean(state.facilities.stone_workshop?.built);
+  hud.elStatusBtn.classList.toggle('hidden', isEra1 && step < 4);
+  hud.elTechBtn.classList.toggle('hidden', isEra1 && state.primitive.bonfireLevel < 2);
+  hud.elUpgradesBtn.classList.toggle('hidden', isEra1 && !workshopBuilt);
 
   const hqDef = getStage1HqDef(state.hqLevel);
   const dn = getDayNightVisual(state.dayNight);
@@ -237,7 +243,7 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
   }
 
   hud.elDayNight.textContent = `${dn.icon} ${dn.label}`;
-  hud.elCrew.textContent = `${state.henchmen.length}人`;
+  hud.elCrew.textContent = `${state.henchmen.length}人 (上限${popCap})`;
   hud.elSectors.textContent = `${state.grid.unlockedSectorIds.length}/${ERA2_MIN_SECTORS}区画`;
 
   hud.elEra2ReqRow.classList.toggle('hidden', !isEra1);
@@ -256,9 +262,9 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
   hud.elWarmthText.textContent = `${Math.round(wPct)}%`;
   hud.elWarmthBar.classList.toggle('bar-cold-danger', wPct < 28);
 
-  // Contextual Boss Time bar: hidden during Chapter 0 opening
+  // Contextual Boss Time bar: hidden during guided tutorial Steps 0..6
   const feverActive = state.fever.activeTimer > 0;
-  const showFever = !(isEra1 && ch === 0) && (feverActive || state.fever.gauge >= 12 || state.fever.comboCount >= 2);
+  const showFever = !(isEra1 && step < 7) && (feverActive || state.fever.gauge >= 12 || state.fever.comboCount >= 2);
   hud.elFeverWrap.classList.toggle('hidden', !showFever);
   if (showFever) {
     hud.elFeverBar.style.width = `${Math.max(0, Math.min(100, state.fever.gauge))}%`;
@@ -292,15 +298,9 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
     hud.elControlsHint.classList.remove('hint-faded');
   }
 
-  // Upgrade or Tech affordable badge
+  // Systematic Upgrade or Tech affordable badge
   const doc = computeDoctrineModifiers(state.empire);
-  const anyUpgradeAffordable =
-    !isEra1 &&
-    UPGRADES.some(
-      (u) =>
-        state.upgrades[u.key] < u.maxLevel &&
-        state.inventory.cash >= getUpgradeCost(u, state.upgrades[u.key])
-    );
+  const anyUpgradeAffordable = UPGRADES.some((u) => checkBossUpgradeEligibility(state, u.key).ok);
   const anyTechAffordable = hasAffordableTech(state, doc.techCostMult);
   hud.elUpgradeBadge.classList.toggle('hidden', !(anyUpgradeAffordable || anyTechAffordable));
 

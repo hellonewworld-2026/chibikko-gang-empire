@@ -1,11 +1,12 @@
 import type { AllyId } from '../data/characters';
 import type { ItemCostMap, ItemId } from '../data/items';
 import { PRIMITIVE_TECH_IDS } from '../data/techTree';
-import { tileToWorldCenter, type GridOrigin } from './grid';
+import { isTileUnlocked, tileToWorldCenter, worldToTile, type GridOrigin } from './grid';
 import type { GameState } from './types';
 
 export type PrimitiveChapter = 0 | 1 | 2 | 3 | 4;
 export type BonfireLevel = 1 | 2 | 3 | 4 | 5;
+export type TutorialStep = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export interface FrozenSurvivorDef {
   readonly id: string;
@@ -14,7 +15,9 @@ export interface FrozenSurvivorDef {
   readonly capColor: string;
   readonly offsetTx: number;
   readonly offsetTy: number;
-  readonly minChapter: PrimitiveChapter;
+  /** Sector that must be unlocked before this survivor appears (null = Core Tutorial Step 1) */
+  readonly requiredSectorId: string | null;
+  readonly minTutorialStep: TutorialStep;
 }
 
 export interface FrozenSurvivorState {
@@ -24,13 +27,15 @@ export interface FrozenSurvivorState {
   readonly capColor: string;
   readonly x: number;
   readonly y: number;
-  readonly minChapter: PrimitiveChapter;
+  readonly requiredSectorId: string | null;
+  readonly minTutorialStep: TutorialStep;
   thawProgress: number; // 0..1
   rescued: boolean;
 }
 
 export interface PrimitiveProgressState {
   chapter: PrimitiveChapter;
+  tutorialStep: TutorialStep;
   bonfireLevel: BonfireLevel;
   bonfireFuel: number; // 0..100
   bonfirePaid: Partial<Record<ItemId, number>>;
@@ -71,26 +76,30 @@ export const BONFIRE_HEAT_TILES: Readonly<Record<BonfireLevel, number>> = {
 
 export const CHAPTER_TITLES: Readonly<Record<PrimitiveChapter, string>> = {
   0: '第0章：消えかけの焚き火',
-  1: '第1章：焚き火の集落',
-  2: '第2章：狩りと石器',
+  1: '第1章：焚き火と石の集落',
+  2: '第2章：狩りと石器工房',
   3: '第3章：大寒波と隣の部族',
   4: '第4章：族長決戦・時代の夜明け',
 };
 
+/**
+ * Survivors are strictly earned ONE AT A TIME through guided steps & sector expansion
+ * (never dumped 3-at-once in the opening!).
+ */
 export const FROZEN_SURVIVOR_DEFS: readonly FrozenSurvivorDef[] = [
-  // Chapter 0 — 3 freezing survivors right at the edge of the starting 5x5 territory
-  { id: 'surv_1', name: 'チビタ', allyId: 'ally_pochi', capColor: '#60a5fa', offsetTx: 2, offsetTy: -1, minChapter: 0 },
-  { id: 'surv_2', name: 'ゴロ', allyId: 'ally_tama', capColor: '#f59e0b', offsetTx: -2, offsetTy: -1, minChapter: 0 },
-  { id: 'surv_3', name: 'ハナ', allyId: 'ally_kuro', capColor: '#f472b6', offsetTx: 1, offsetTy: 2, minChapter: 0 },
-  // Ring 1 — 5 discoverable survivors in surrounding snow sectors
-  { id: 'surv_4', name: 'ガン太', allyId: 'ally_gori', capColor: '#ef4444', offsetTx: 4, offsetTy: 0, minChapter: 1 },
-  { id: 'surv_5', name: 'キチ', allyId: 'ally_pochi', capColor: '#38bdf8', offsetTx: -4, offsetTy: 0, minChapter: 1 },
-  { id: 'surv_6', name: 'ミミ', allyId: 'ally_tama', capColor: '#fbbf24', offsetTx: 0, offsetTy: -4, minChapter: 1 },
-  { id: 'surv_7', name: 'トラ', allyId: 'ally_kuro', capColor: '#a78bfa', offsetTx: 0, offsetTy: 4, minChapter: 2 },
-  { id: 'surv_8', name: 'クマ', allyId: 'ally_gori', capColor: '#fb7185', offsetTx: 4, offsetTy: -4, minChapter: 2 },
-  // Ring 2 — 2 deep frontier survivors
-  { id: 'surv_9', name: 'シロウ', allyId: 'ally_pochi', capColor: '#2dd4bf', offsetTx: -4, offsetTy: 4, minChapter: 3 },
-  { id: 'surv_10', name: 'テツ', allyId: 'ally_gori', capColor: '#f97316', offsetTx: 0, offsetTy: -7, minChapter: 3 },
+  // Tutorial Step 1: 1st lone survivor in the core camp
+  { id: 'surv_1', name: 'チビタ', allyId: 'ally_pochi', capColor: '#60a5fa', offsetTx: 2, offsetTy: -1, requiredSectorId: null, minTutorialStep: 1 },
+  // Tutorial Step 4: 2nd survivor uncovered when clearing East snow sector (sec_r1_e)
+  { id: 'surv_2', name: 'ゴロ', allyId: 'ally_tama', capColor: '#f59e0b', offsetTx: 4, offsetTy: 1, requiredSectorId: 'sec_r1_e', minTutorialStep: 4 },
+  // Step 7+: 1 survivor per newly expanded sector, gated by Tent housing cap!
+  { id: 'surv_3', name: 'ハナ', allyId: 'ally_kuro', capColor: '#f472b6', offsetTx: 0, offsetTy: 4, requiredSectorId: 'sec_r1_s', minTutorialStep: 7 },
+  { id: 'surv_4', name: 'ガン太', allyId: 'ally_gori', capColor: '#ef4444', offsetTx: -4, offsetTy: 0, requiredSectorId: 'sec_r1_w', minTutorialStep: 7 },
+  { id: 'surv_5', name: 'キチ', allyId: 'ally_pochi', capColor: '#38bdf8', offsetTx: 0, offsetTy: -4, requiredSectorId: 'sec_r1_n', minTutorialStep: 7 },
+  { id: 'surv_6', name: 'ミミ', allyId: 'ally_kuro', capColor: '#fbbf24', offsetTx: 4, offsetTy: -4, requiredSectorId: 'sec_r1_ne', minTutorialStep: 7 },
+  { id: 'surv_7', name: 'トラ', allyId: 'ally_tama', capColor: '#a78bfa', offsetTx: -4, offsetTy: -4, requiredSectorId: 'sec_r1_nw', minTutorialStep: 7 },
+  { id: 'surv_8', name: 'クマ', allyId: 'ally_gori', capColor: '#fb7185', offsetTx: 4, offsetTy: 4, requiredSectorId: 'sec_r1_se', minTutorialStep: 7 },
+  { id: 'surv_9', name: 'シロウ', allyId: 'ally_pochi', capColor: '#2dd4bf', offsetTx: -4, offsetTy: 4, requiredSectorId: 'sec_r1_sw', minTutorialStep: 7 },
+  { id: 'surv_10', name: 'テツ', allyId: 'ally_gori', capColor: '#f97316', offsetTx: 0, offsetTy: -7, requiredSectorId: 'sec_r2_n', minTutorialStep: 7 },
 ];
 
 export const THAW_DURATION_SEC = 2.0;
@@ -109,7 +118,8 @@ export function createInitialPrimitiveState(origin: GridOrigin): PrimitiveProgre
       capColor: def.capColor,
       x: pos.x,
       y: pos.y,
-      minChapter: def.minChapter,
+      requiredSectorId: def.requiredSectorId,
+      minTutorialStep: def.minTutorialStep,
       thawProgress: 0,
       rescued: false,
     };
@@ -117,6 +127,7 @@ export function createInitialPrimitiveState(origin: GridOrigin): PrimitiveProgre
 
   return {
     chapter: 0,
+    tutorialStep: 0,
     bonfireLevel: 1,
     bonfireFuel: 28, // Starts low in a raging blizzard!
     bonfirePaid: {},
@@ -136,15 +147,56 @@ export function getRescuedPopulation(prim: Readonly<PrimitiveProgressState>): nu
   return count;
 }
 
+/** Tribe housing capacity grows only as you build Straw Tents & level up the Bonfire. */
+export function getPopulationCap(state: Readonly<GameState>): number {
+  let cap = 1; // Base bonfire shelter fits 1st rescued helper (Chibita)
+  if (state.facilities.straw_tent_1?.built) cap += 2; // -> 3
+  if (state.facilities.straw_tent_2?.built) cap += 3; // -> 6
+  if (state.primitive.bonfireLevel >= 4) cap += 2; // -> 8
+  if (state.primitive.bonfireLevel >= 5) cap += 2; // -> 10
+  return cap;
+}
+
+export function isSurvivorVisible(
+  state: Readonly<GameState>,
+  surv: Readonly<FrozenSurvivorState>
+): boolean {
+  if (surv.rescued) return false;
+  if (state.primitive.tutorialStep < surv.minTutorialStep) return false;
+  if (surv.requiredSectorId && !state.grid.unlockedSectorIds.includes(surv.requiredSectorId)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Fog-of-snow visibility check for Era 1:
+ * Keeps the opening screen completely uncluttered by hiding outer nodes/obstacles
+ * until the player expands toward them!
+ */
+export function isWorldPosRevealed(state: Readonly<GameState>, x: number, y: number): boolean {
+  if (state.hqLevel >= 2) return true;
+  const { tx, ty } = worldToTile(state.grid.origin, x, y);
+  if (isTileUnlocked(state.grid, tx, ty)) return true;
+  // During tutorial Steps 0..3, keep strictly to the 5x5 core camp!
+  if (state.primitive.tutorialStep < 4) return false;
+  // From Step 4 onward, reveal a 1-tile rim around unlocked territory so players scout ahead
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (isTileUnlocked(state.grid, tx + dx, ty + dy)) return true;
+    }
+  }
+  return false;
+}
+
 export function getBonfireFuelBurnPerSec(
   prim: Readonly<PrimitiveProgressState>,
   isBlizzard: boolean,
   hasFireCraft: boolean
 ): number {
   const pop = getRescuedPopulation(prim);
-  // Chapter 0 uses gentler opening snow burn so players can stoke 3 logs + build first tent in ~2 min
-  const blizzardPenalty = isBlizzard ? (prim.chapter === 0 ? 0.25 : 0.95) : 0;
-  const raw = 0.48 + prim.bonfireLevel * 0.09 + pop * 0.05 + blizzardPenalty;
+  const blizzardPenalty = isBlizzard ? (prim.tutorialStep < 4 ? 0.22 : 0.95) : 0;
+  const raw = 0.45 + prim.bonfireLevel * 0.09 + pop * 0.05 + blizzardPenalty;
   return hasFireCraft ? raw * 0.72 : raw;
 }
 
@@ -185,6 +237,22 @@ export function checkEra2Requirements(state: Readonly<GameState>): Era2Requireme
   };
 }
 
+/** Monotonic guided tutorial step progression (0 -> 7). */
+export function evaluateTutorialStep(state: Readonly<GameState>): TutorialStep {
+  const prim = state.primitive;
+  let step = prim.tutorialStep;
+  const rescued = getRescuedPopulation(prim);
+
+  if (step === 0 && prim.openingWoodStoked >= 3) step = 1;
+  if (step === 1 && rescued >= 1) step = 2;
+  if (step === 2 && state.facilities.straw_tent_1.built) step = 3;
+  if (step === 3 && state.facilities.branch_camp.built) step = 4;
+  if (step === 4 && state.grid.unlockedSectorIds.includes('sec_r1_e')) step = 5;
+  if (step === 5 && state.facilities.stone_quarry.built) step = 6;
+  if (step === 6 && prim.bonfireLevel >= 2) step = 7;
+  return step;
+}
+
 /** Evaluates whether Era 1 should advance to the next chapter (monotonically 0 -> 4). */
 export function evaluatePrimitiveChapter(state: Readonly<GameState>): PrimitiveChapter {
   const prim = state.primitive;
@@ -192,23 +260,21 @@ export function evaluatePrimitiveChapter(state: Readonly<GameState>): PrimitiveC
   const sectors = state.grid.unlockedSectorIds.length;
   let ch = prim.chapter;
 
-  if (
-    ch === 0 &&
-    prim.openingWoodStoked >= 3 &&
-    pop >= 2 &&
-    state.facilities.straw_tent_1.built
-  ) {
+  // Ch 0 -> Ch 1 once East sector is cleared (or tent + branch camp ready)
+  if (ch === 0 && prim.tutorialStep >= 4) {
     ch = 1;
   }
+  // Ch 1 -> Ch 2 once Bonfire Lv.2 + Stone Workshop built + 3 sectors
   if (
     ch === 1 &&
-    sectors >= 3 &&
+    prim.tutorialStep >= 7 &&
     prim.bonfireLevel >= 2 &&
-    state.facilities.branch_camp.built &&
-    state.facilities.stone_quarry.built
+    sectors >= 3 &&
+    state.facilities.stone_workshop.built
   ) {
     ch = 2;
   }
+  // Ch 2 -> Ch 3 once Pop >= 5, Bonfire Lv.3, Stone Tools researched, Hunter Lodge built
   if (
     ch === 2 &&
     pop >= 5 &&
@@ -218,6 +284,7 @@ export function evaluatePrimitiveChapter(state: Readonly<GameState>): PrimitiveC
   ) {
     ch = 3;
   }
+  // Ch 3 -> Ch 4 once Bonfire Lv.4, Tannery & Watch Tower built, 3 raids repelled
   if (
     ch === 3 &&
     prim.bonfireLevel >= 4 &&
