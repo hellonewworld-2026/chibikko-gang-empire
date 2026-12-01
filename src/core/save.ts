@@ -99,6 +99,8 @@ export interface SaveSchemaV2 {
   hqLevel: EraLevel;
   hqPaid: Partial<Record<ItemId, number>>;
   clearedObstacleIds: string[];
+  unlockedSectorIds?: string[];
+  sectorPaid?: Record<string, Partial<Record<ItemId, number>>>;
   empire: SavedEmpireState;
   dayTime: number;
   feverMeter: number;
@@ -307,6 +309,26 @@ export function sanitizeSaveV2(raw: unknown): SaveSchemaV2 {
   const rawDayTime = sanitizeNonNegFloat(raw['dayTime'], 0);
   const dayTime = rawDayTime % DAY_CYCLE_DURATION;
 
+  const unlockedSectorIds: string[] = [];
+  const seenSectors = new Set<string>();
+  if (Array.isArray(raw['unlockedSectorIds'])) {
+    for (const entry of raw['unlockedSectorIds']) {
+      if (typeof entry === 'string' && entry.length > 0 && !seenSectors.has(entry)) {
+        seenSectors.add(entry);
+        unlockedSectorIds.push(entry);
+      }
+    }
+  }
+
+  const sectorPaid: Record<string, Partial<Record<ItemId, number>>> = {};
+  if (isRecord(raw['sectorPaid'])) {
+    for (const [secId, rawPaid] of Object.entries(raw['sectorPaid'])) {
+      if (secId.length > 0 && isRecord(rawPaid)) {
+        sectorPaid[secId] = sanitizePartialItemRecord(rawPaid);
+      }
+    }
+  }
+
   return {
     schemaVersion: 2,
     activeStageId,
@@ -319,6 +341,8 @@ export function sanitizeSaveV2(raw: unknown): SaveSchemaV2 {
     hqLevel: sanitizeClampedInt(raw['hqLevel'], 1, 6, 1) as EraLevel,
     hqPaid: sanitizePartialItemRecord(raw['hqPaid']),
     clearedObstacleIds,
+    ...(unlockedSectorIds.length > 0 ? { unlockedSectorIds } : {}),
+    ...(Object.keys(sectorPaid).length > 0 ? { sectorPaid } : {}),
     empire,
     dayTime,
     feverMeter: sanitizeClampedFloat(raw['feverMeter'], 0, MAX_FEVER_METER, 0),

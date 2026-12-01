@@ -27,6 +27,7 @@ import {
 import { createInitialDayNightState } from './dayNight';
 import { computeDoctrineModifiers, resolveDominantPath } from './empire';
 import { createInitialFeverState, getFeverMultipliers } from './fever';
+import { createInitialGridState, type HeatSource, TILE_SIZE } from './grid';
 import { getTotalItemCount } from './stack';
 import { getEffectiveMaxHp, getEffectiveWarmRadius } from './survival';
 import { computeTechBonuses } from './tech';
@@ -232,6 +233,7 @@ export function createInitialState(stage: StageDef = STAGE_1_SNOWLOT): GameState
   const boss1 = getBossStageDef(1);
   const state: GameState = {
     stage,
+    grid: createInitialGridState(stage.worldWidth, stage.worldHeight, stage.hqX, stage.hqY),
     time: 0,
     inventory: createEmptyInventory(),
     totalCashEarned: 0,
@@ -356,6 +358,17 @@ export function hydrateStateFromSave(
     }
   }
 
+  if (Array.isArray(save.unlockedSectorIds)) {
+    const validIds = new Set(state.grid.sectors.map((s) => s.id));
+    state.grid.unlockedSectorIds = save.unlockedSectorIds.filter((id) => validIds.has(id));
+    state.grid.freePlacementUnlocked = state.grid.unlockedSectorIds.length >= 3;
+  }
+  if (save.sectorPaid) {
+    for (const [secId, paid] of Object.entries(save.sectorPaid)) {
+      state.grid.sectorPaid[secId] = { ...paid };
+    }
+  }
+
   for (const def of stage.facilities) {
     const saved = save.facilities[def.id];
     if (!saved) continue;
@@ -390,6 +403,13 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
     };
   }
 
+  const sectorPaid: Record<string, Partial<Record<ItemId, number>>> = {};
+  for (const [secId, paid] of Object.entries(state.grid.sectorPaid)) {
+    if (Object.values(paid).some((v) => typeof v === 'number' && v > 0)) {
+      sectorPaid[secId] = { ...paid };
+    }
+  }
+
   return {
     schemaVersion: 2,
     activeStageId: state.stage.id,
@@ -402,6 +422,10 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
     hqLevel: state.hqLevel,
     hqPaid: { ...state.hqPaid },
     clearedObstacleIds: state.obstacles.filter((o) => o.cleared).map((o) => o.id),
+    ...(state.grid.unlockedSectorIds.length > 0
+      ? { unlockedSectorIds: [...state.grid.unlockedSectorIds] }
+      : {}),
+    ...(Object.keys(sectorPaid).length > 0 ? { sectorPaid } : {}),
     empire: {
       scores: { ...state.empire.scores },
       chosenPerks: state.empire.chosenPerks.map((p) => ({ ...p })),
@@ -414,6 +438,19 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
     victoryShown: state.victoryShown,
     endlessMode: state.endlessMode,
   };
+}
+
+export function getActiveHeatSources(state: Readonly<GameState>): HeatSource[] {
+  const warmR = getEffectiveWarmRadius(state);
+  const baseRadiusTiles = Math.max(2.6, warmR / TILE_SIZE);
+  return [
+    {
+      tx: state.grid.origin.hqTileX,
+      ty: state.grid.origin.hqTileY,
+      radiusTiles: baseRadiusTiles,
+      intensity: 1,
+    },
+  ];
 }
 
 export function getPlayerToolTier(state: Readonly<GameState>): ToolTier {

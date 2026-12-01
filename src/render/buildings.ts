@@ -1,8 +1,15 @@
 import type { SpriteAssetManager } from '../core/assets';
 import { DOCTRINES } from '../data/doctrines';
-import { getItemDef, type ItemCostMap, type ItemId } from '../data/items';
+import { getItemDef, type CarryItemId, type ItemCostMap, type ItemId } from '../data/items';
 import { getStage1HqDef } from '../data/stages/stage1_snowlot';
 import type { FacilityDef } from '../data/stages/types';
+import {
+  getEffectiveSectorCost,
+  getSectorPadWorldPos,
+  isSectorUnlockable,
+  TILE_SIZE,
+} from '../sim/grid';
+import { getTotalItemCount } from '../sim/stack';
 import {
   getPlayerToolTier,
   getRemainingCost,
@@ -29,11 +36,38 @@ function computeCostProgress(cost: Readonly<ItemCostMap>, paid: Readonly<Partial
   return total > 0 ? done / total : 1;
 }
 
+function getAvailableItemCount(state: Readonly<GameState>, itemId: ItemId): number {
+  if (itemId === 'cash') return state.inventory.cash;
+  return getTotalItemCount(state.inventory, state.player.carriedStack, itemId as CarryItemId);
+}
+
 export function drawConstructionPads(
   ctx: CanvasRenderingContext2D,
   state: Readonly<GameState>
 ): void {
-  const pulse = 1 + Math.sin(state.time * 4.5) * 0.04;
+  const pulse = 1 + Math.sin(state.time * 4.2) * 0.03;
+
+  // Adjacent locked territory sectors (3x3 / 5x3 snow clearing pads)
+  for (const sector of state.grid.sectors) {
+    if (!isSectorUnlockable(state.grid, sector)) continue;
+    const cost = getEffectiveSectorCost(state.grid, sector);
+    const paid = state.grid.sectorPaid[sector.id] ?? {};
+    const rem = getRemainingCost(cost, paid);
+    const progress = computeCostProgress(cost, paid);
+    const pad = getSectorPadWorldPos(state.grid, sector);
+    drawSinglePad(
+      ctx,
+      state,
+      pad.x,
+      pad.y,
+      `🔒 ${sector.name}`,
+      rem,
+      progress,
+      pulse,
+      '#0284c7',
+      'sector'
+    );
+  }
 
   // Unlocked unbuilt facility pads
   for (const def of state.stage.facilities) {
@@ -41,7 +75,7 @@ export function drawConstructionPads(
     if (fs.built || def.unlockHqLevel > state.hqLevel) continue;
     const rem = getRemainingCost(def.cost, fs.paid);
     const progress = computeCostProgress(def.cost, fs.paid);
-    drawSinglePad(ctx, def.padX, def.padY, def.shortName, rem, progress, pulse, def.color, false);
+    drawSinglePad(ctx, state, def.padX, def.padY, def.shortName, rem, progress, pulse, def.color, 'facility');
   }
 
   // HQ Era Upgrade Pad
@@ -52,6 +86,7 @@ export function drawConstructionPads(
     const progress = computeCostProgress(hqDef.upgradeCost, state.hqPaid);
     drawSinglePad(
       ctx,
+      state,
       state.stage.hqPadX,
       state.stage.hqPadY,
       `👑 Era ${nextDef.level} ${nextDef.eraName}`,
@@ -59,13 +94,20 @@ export function drawConstructionPads(
       progress,
       pulse,
       '#eab308',
-      true
+      'hq'
     );
   }
 }
 
+interface CostSegment {
+  readonly icon: string;
+  readonly text: string;
+  readonly enough: boolean;
+}
+
 function drawSinglePad(
   ctx: CanvasRenderingContext2D,
+  state: Readonly<GameState>,
   x: number,
   y: number,
   label: string,
@@ -73,58 +115,100 @@ function drawSinglePad(
   progress: number,
   pulse: number,
   accent: string,
-  isHq: boolean
+  kind: 'facility' | 'hq' | 'sector'
 ): void {
-  const r = (isHq ? 44 : 36) * pulse;
+  const isHq = kind === 'hq';
+  const isSector = kind === 'sector';
+  const boxW = (isHq ? TILE_SIZE * 1.35 : TILE_SIZE * 0.92) * pulse;
+  const boxH = (isHq ? TILE_SIZE * 1.1 : TILE_SIZE * 0.92) * pulse;
+
   ctx.save();
   ctx.translate(x, y);
 
-  ctx.fillStyle = isHq ? 'rgba(254, 240, 138, 0.30)' : 'rgba(255, 255, 255, 0.38)';
-  ctx.beginPath();
-  ctx.ellipse(0, 0, r, r * 0.65, 0, 0, Math.PI * 2);
+  // Square tile-aligned build/unlock pad
+  ctx.fillStyle = isHq
+    ? 'rgba(254, 240, 138, 0.30)'
+    : isSector
+    ? 'rgba(186, 230, 253, 0.42)'
+    : 'rgba(255, 255, 255, 0.34)';
+  roundRectPath(ctx, -boxW / 2, -boxH / 2, boxW, boxH, 8);
   ctx.fill();
 
   ctx.strokeStyle = isHq ? '#f59e0b' : accent;
-  ctx.lineWidth = 3.5;
+  ctx.lineWidth = 2.8;
   ctx.setLineDash([7, 5]);
-  ctx.beginPath();
-  ctx.ellipse(0, 0, r, r * 0.65, 0, 0, Math.PI * 2);
+  roundRectPath(ctx, -boxW / 2, -boxH / 2, boxW, boxH, 8);
   ctx.stroke();
   ctx.setLineDash([]);
 
+  // Bottom progress bar inside square tile when partially paid
   if (progress > 0) {
-    ctx.strokeStyle = '#22c55e';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, r + 3, (r + 3) * 0.65, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
-    ctx.stroke();
+    const barW = boxW - 10;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+    roundRectPath(ctx, -barW / 2, boxH / 2 - 9, barW, 5, 3);
+    ctx.fill();
+    ctx.fillStyle = '#22c55e';
+    roundRectPath(ctx, -barW / 2, boxH / 2 - 9, Math.max(4, barW * progress), 5, 3);
+    ctx.fill();
   }
 
-  const parts: string[] = [];
+  // Build color-coded have/need cost segments (e.g. 🪵 3/8 -> red when short, green when ready)
+  const segments: CostSegment[] = [];
   for (const itemId of ['wood', 'scrap', 'ice', 'cash'] as const) {
     const need = rem[itemId];
     if (need && need > 0) {
-      parts.push(`${getItemDef(itemId).icon}${need}`);
+      const have = getAvailableItemCount(state, itemId);
+      segments.push({
+        icon: getItemDef(itemId).icon,
+        text: `${Math.min(have, need)}/${need}`,
+        enough: have >= need,
+      });
     }
   }
-  const costText = parts.join(' ');
 
-  const cardW = Math.max(96, Math.max(label.length * 10, costText.length * 9) + 18);
-  ctx.fillStyle = isHq ? 'rgba(30, 27, 75, 0.88)' : 'rgba(15, 23, 42, 0.84)';
-  ctx.strokeStyle = isHq ? '#facc15' : '#ffffff';
+  ctx.font = '800 11px "Noto Sans JP", system-ui, sans-serif';
+  const labelW = ctx.measureText(label).width;
+  ctx.font = '900 11px "Noto Sans JP", system-ui, sans-serif';
+  let segTotalW = 0;
+  const segWidths = segments.map((seg) => {
+    const w = ctx.measureText(`${seg.icon}${seg.text}`).width;
+    segTotalW += w;
+    return w;
+  });
+  if (segments.length > 1) segTotalW += (segments.length - 1) * 10;
+
+  const cardW = Math.max(94, Math.max(labelW, segTotalW) + 22);
+  ctx.fillStyle = isHq
+    ? 'rgba(30, 27, 75, 0.90)'
+    : isSector
+    ? 'rgba(12, 74, 110, 0.88)'
+    : 'rgba(15, 23, 42, 0.88)';
+  ctx.strokeStyle = isHq ? '#facc15' : isSector ? '#7dd3fc' : 'rgba(255, 255, 255, 0.85)';
   ctx.lineWidth = 1.6;
-  roundRectPath(ctx, -cardW / 2, -26, cardW, 38, 10);
+  roundRectPath(ctx, -cardW / 2, -26, cardW, 40, 9);
   ctx.fill();
   ctx.stroke();
 
   ctx.font = '800 11px "Noto Sans JP", system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillStyle = isHq ? '#fef08a' : '#f8fafc';
-  ctx.fillText(label, 0, -11);
+  ctx.fillStyle = isHq ? '#fef08a' : isSector ? '#e0f2fe' : '#f8fafc';
+  ctx.fillText(label, 0, -10);
 
-  ctx.font = '900 12px "Noto Sans JP", system-ui, sans-serif';
-  ctx.fillStyle = '#4ade80';
-  ctx.fillText(costText || '完成！', 0, 5);
+  if (segments.length === 0) {
+    ctx.font = '900 11px "Noto Sans JP", system-ui, sans-serif';
+    ctx.fillStyle = '#4ade80';
+    ctx.fillText('完成！', 0, 7);
+  } else {
+    ctx.font = '900 11px "Noto Sans JP", system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    let curX = -segTotalW / 2;
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      ctx.fillStyle = seg.enough ? '#4ade80' : '#f87171';
+      ctx.fillText(`${seg.icon}${seg.text}`, curX, 7);
+      curX += segWidths[i] + 10;
+    }
+  }
 
   ctx.restore();
 }
