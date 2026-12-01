@@ -15,6 +15,7 @@ import type { TechId } from '../data/techTree';
 import type { ToolTier } from '../data/tools';
 import type { UpgradeLevels } from '../data/upgrades';
 import type { TerritoryGridState } from './grid';
+import type { PrimitiveProgressState } from './primitive';
 
 export interface FacilityState {
   id: FacilityId;
@@ -28,6 +29,9 @@ export interface FacilityState {
   cashPileY: number;
   pendingCash: number;
   pendingWood: number;
+  pendingStone: number;
+  pendingMeat: number;
+  pendingFur: number;
   flashTimer: number;
 }
 
@@ -284,6 +288,8 @@ export interface SimCallbacks {
 export interface GameState {
   stage: StageDef;
   grid: TerritoryGridState;
+  primitive: PrimitiveProgressState;
+  resourceGuideItemId: ItemId | null;
   time: number;
   inventory: ItemInventory;
   totalCashEarned: number;

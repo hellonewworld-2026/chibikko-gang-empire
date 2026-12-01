@@ -51,7 +51,7 @@ describe('SaveSchemaV2 & v1 migration', () => {
       const def = createDefaultSaveV2();
       expect(def.schemaVersion).toBe(2);
       expect(def.activeStageId).toBe('stage1_snowlot');
-      expect(def.inventory).toEqual({ wood: 0, scrap: 0, ice: 0, cash: 0 });
+      expect(def.inventory).toEqual({ wood: 0, stone: 0, meat: 0, fur: 0, scrap: 0, ice: 0, cash: 0 });
       expect(def.carriedStack).toEqual([]);
       expect(def.hp).toBe(100);
       expect(def.warmth).toBe(100);
@@ -91,7 +91,7 @@ describe('SaveSchemaV2 & v1 migration', () => {
       const save: SaveSchemaV2 = {
         schemaVersion: 2,
         activeStageId: 'stage1_snowlot',
-        inventory: { wood: 140, scrap: 48, ice: 22, cash: 3250 },
+        inventory: { wood: 140, stone: 0, meat: 0, fur: 0, scrap: 48, ice: 22, cash: 3250 },
         carriedStack: ['wood', 'scrap', 'ice', 'wood'],
         hp: 84.5,
         warmth: 62.25,
@@ -177,7 +177,7 @@ describe('SaveSchemaV2 & v1 migration', () => {
 
       expect(migrated.schemaVersion).toBe(2);
       expect(migrated.hqLevel).toBe(5);
-      expect(migrated.inventory).toEqual({ wood: 50, scrap: 0, ice: 0, cash: 480 });
+      expect(migrated.inventory).toEqual({ wood: 50, stone: 0, meat: 0, fur: 0, scrap: 0, ice: 0, cash: 480 });
       expect(migrated.carriedStack).toHaveLength(12);
       expect(migrated.carriedStack.every((item) => item === 'wood')).toBe(true);
       expect(migrated.inventory.wood + migrated.carriedStack.length).toBe(62);
@@ -403,7 +403,7 @@ describe('SaveSchemaV2 & v1 migration', () => {
       const clean = sanitizeSaveV2(dirty);
 
       expect(clean.activeStageId).toBe('stage1_snowlot');
-      expect(clean.inventory).toEqual({ wood: 0, scrap: 0, ice: 0, cash: 123 });
+      expect(clean.inventory).toEqual({ wood: 0, stone: 0, meat: 0, fur: 0, scrap: 0, ice: 0, cash: 123 });
       expect(clean.carriedStack).toEqual(['wood', 'scrap', 'ice']);
       expect(clean.hp).toBe(0);
       expect(clean.warmth).toBe(100);

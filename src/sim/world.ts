@@ -30,6 +30,14 @@ import {
 } from './grid';
 import { findNearestObstacle, hitObstacle, resolveObstacleCollision } from './obstacles';
 import {
+  CHAPTER_TITLES,
+  evaluatePrimitiveChapter,
+  FUEL_PER_WOOD,
+  getBonfireFuelBurnPerSec,
+  getBonfireUpgradeCost,
+  THAW_DURATION_SEC,
+} from './primitive';
+import {
   addCarriedOrStash,
   consumeItem,
   getTotalItemCount,
@@ -51,6 +59,7 @@ import {
   isHqUpgradeReadyToShow,
   spawnEnemiesForCamp,
   spawnHenchmanForFacility,
+  spawnRescuedSurvivorWorker,
 } from './state';
 import { applyDamageToPlayer, updatePlayerSurvival } from './survival';
 import { computeTechBonuses } from './tech';
@@ -104,6 +113,7 @@ export function updateSimulation(
   if (state.raidBannerTimer > 0) state.raidBannerTimer = Math.max(0, state.raidBannerTimer - clampedDt);
 
   updateWeather(state, clampedDt);
+  updatePrimitiveEra(state, clampedDt, cb);
   updatePlayer(state, move, clampedDt, cb);
   updateResourceNodesAndObstacles(state, clampedDt);
   updateFacilities(state, clampedDt, cb);
@@ -158,6 +168,84 @@ export function applyMoveAngles<T extends Movable>(
     let diff = target - e.moveAngle;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     e.moveAngle += diff * k;
+  }
+}
+
+function updatePrimitiveEra(state: GameState, dt: number, cb?: SimCallbacks): void {
+  if (state.hqLevel > 1) return;
+  const prim = state.primitive;
+  const p = state.player;
+
+  // 1. Drain bonfire fuel over time (stronger in blizzard, mitigated by fire_craft)
+  const hasFireCraft = state.unlockedTechIds.includes('fire_craft');
+  const isBlizzard = state.blizzardActiveTimer > 0 || prim.chapter === 0;
+  const prevIntensityLow = prim.bonfireFuel < 20;
+  const burn = getBonfireFuelBurnPerSec(prim, isBlizzard, hasFireCraft);
+  // In Chapter 0 keep minimum ember (5%) so brand-new players don't softlock in the first 30s
+  const minFloor = prim.chapter === 0 ? 6 : 0;
+  prim.bonfireFuel = Math.max(minFloor, prim.bonfireFuel - burn * dt);
+  if ((prim.bonfireFuel < 20) !== prevIntensityLow) {
+    state.groundCacheDirty = true;
+  }
+
+  // 2. Auto-stoke bonfire with wood when player approaches central fire
+  const distFire = Math.hypot(p.x - state.stage.hqX, p.y - state.stage.hqY);
+  if (distFire < 105 && prim.bonfireFuel < 86 && p.payCooldown <= 0) {
+    const haveWood = getTotalItemCount(state.inventory, p.carriedStack, 'wood');
+    if (haveWood >= 1 && consumeItem(p.carriedStack, state.inventory, 'wood', 1)) {
+      p.payCooldown = 0.28;
+      prim.bonfireFuel = Math.min(100, prim.bonfireFuel + FUEL_PER_WOOD);
+      prim.openingWoodStoked += 1;
+      state.groundCacheDirty = true;
+      cb?.onSfx?.('chop');
+      spawnFlyingItem(state, 'wood', p.x, p.y - 26, state.stage.hqX, state.stage.hqY - 10, 0.24);
+      spawnParticles(state, state.stage.hqX, state.stage.hqY - 12, '#fb923c', 7, 'circle', 85);
+      spawnFloatingText(state, state.stage.hqX, state.stage.hqY - 48, '🔥 薪をくべた！', '#fdba74', 1.05);
+    }
+  }
+
+  // 3. Thaw nearby frozen survivors (stand near them for 2.0s to rescue!)
+  for (const surv of prim.survivors) {
+    if (surv.rescued || surv.minChapter > prim.chapter) continue;
+    const d = Math.hypot(p.x - surv.x, p.y - surv.y);
+    if (d < 74) {
+      surv.thawProgress = Math.min(1, surv.thawProgress + dt / THAW_DURATION_SEC);
+      if (Math.random() < dt * 10) {
+        spawnParticles(state, surv.x, surv.y - 12, '#bae6fd', 2, 'circle', 55);
+      }
+      if (surv.thawProgress >= 1) {
+        surv.rescued = true;
+        spawnRescuedSurvivorWorker(state, surv);
+        cb?.onSfx?.('buildComplete');
+        spawnCelebrationConfetti(state, surv.x, surv.y - 10, 22);
+        spawnFloatingText(state, surv.x, surv.y - 44, `🎉 ${surv.name} を救出した！`, '#fde047', 1.2);
+        cb?.onSave?.(state);
+      }
+    } else if (surv.thawProgress > 0) {
+      surv.thawProgress = Math.max(0, surv.thawProgress - dt * 0.25);
+    }
+  }
+
+  // 4. Advance Era 1 chapters monotonically (0 -> 4)
+  const nextChapter = evaluatePrimitiveChapter(state);
+  if (nextChapter > prim.chapter) {
+    prim.chapter = nextChapter;
+    if (nextChapter >= 2) {
+      state.grid.freePlacementUnlocked = true;
+    }
+    state.groundCacheDirty = true;
+    cb?.onSfx?.('rankUp');
+    state.screenShake = Math.max(state.screenShake, 7);
+    spawnCelebrationConfetti(state, state.stage.hqX, state.stage.hqY - 24, 40);
+    spawnFloatingText(
+      state,
+      state.stage.hqX,
+      state.stage.hqY - 78,
+      `📜 ${CHAPTER_TITLES[nextChapter]}`,
+      '#fde047',
+      1.32
+    );
+    cb?.onSave?.(state);
   }
 }
 
@@ -499,14 +587,38 @@ function updatePlayer(
           spawnFloatingText(state, fs.cashPileX, fs.cashPileY - 22, `+🪵${take}`, '#fde68a', 1);
         }
       }
+      for (const [field, itemId, col] of [
+        ['pendingStone', 'stone', '#d6d3d1'],
+        ['pendingMeat', 'meat', '#fca5a5'],
+        ['pendingFur', 'fur', '#fef3c7'],
+      ] as const) {
+        if (fs[field] >= 1 && p.carriedStack.length < maxCarry) {
+          const take = Math.min(Math.floor(fs[field]), maxCarry - p.carriedStack.length);
+          if (take > 0) {
+            fs[field] -= take;
+            addCarriedOrStash(p.carriedStack, state.inventory, itemId, take, maxCarry);
+            cb?.onSfx?.('chop');
+            spawnFlyingItem(state, itemId, fs.cashPileX, fs.cashPileY, p.x, p.y - 26, 0.25);
+            spawnFloatingText(
+              state,
+              fs.cashPileX,
+              fs.cashPileY - 22,
+              `+${getItemDef(itemId).icon}${take}`,
+              col,
+              1
+            );
+          }
+        }
+      }
     }
   }
 
-  // 4. Auto-pay Facility Construction Pads
+  // 4. Auto-pay Facility Construction Pads (gated by Era AND Chapter in Era 1)
   if (p.payCooldown <= 0) {
     for (const def of stage.facilities) {
       const fs = state.facilities[def.id];
       if (fs.built || def.unlockHqLevel > state.hqLevel) continue;
+      if (state.hqLevel === 1 && (def.minChapter ?? 0) > state.primitive.chapter) continue;
       if (Math.hypot(p.x - def.padX, p.y - def.padY) < 58) {
         if (payTowardsPad(state, def.cost, fs.paid, def.padX, def.padY, cb)) {
           if (isCostSatisfied(def.cost, fs.paid)) {
@@ -529,8 +641,8 @@ function updatePlayer(
     }
   }
 
-  // 4b. Auto-pay Adjacent Locked Territory Sectors (3x3 / 5x3 Snow Clearing)
-  if (p.payCooldown <= 0) {
+  // 4b. Auto-pay Adjacent Locked Territory Sectors (3x3 / 5x3 Snow Clearing, Ch 1+)
+  if (p.payCooldown <= 0 && (state.hqLevel > 1 || state.primitive.chapter >= 1)) {
     for (const sector of state.grid.sectors) {
       if (!isSectorUnlockable(state.grid, sector)) continue;
       const pad = getSectorPadWorldPos(state.grid, sector);
@@ -553,6 +665,40 @@ function updatePlayer(
           }
         }
         break;
+      }
+    }
+  }
+
+  // 4c. Era 1 Bonfire Upgrade Pad (Lv 1 -> Lv 5, decoupled from Era!)
+  if (
+    p.payCooldown <= 0 &&
+    state.hqLevel === 1 &&
+    state.primitive.chapter >= 1 &&
+    state.primitive.bonfireLevel < 5 &&
+    state.primitive.bonfireFuel >= 45
+  ) {
+    const bonfireCost = getBonfireUpgradeCost(state.primitive.bonfireLevel);
+    if (bonfireCost && Math.hypot(p.x - stage.hqPadX, p.y - stage.hqPadY) < stage.hqPadRadius) {
+      if (payTowardsPad(state, bonfireCost, state.primitive.bonfirePaid, stage.hqPadX, stage.hqPadY, cb)) {
+        if (isCostSatisfied(bonfireCost, state.primitive.bonfirePaid)) {
+          state.primitive.bonfireLevel = Math.min(5, state.primitive.bonfireLevel + 1) as typeof state.primitive.bonfireLevel;
+          state.primitive.bonfirePaid = {};
+          state.primitive.bonfireFuel = 100;
+          state.hqPopAnim = 1;
+          state.groundCacheDirty = true;
+          cb?.onSfx?.('rankUp');
+          state.screenShake = Math.max(state.screenShake, 7);
+          spawnCelebrationConfetti(state, stage.hqX, stage.hqY - 18, 34);
+          spawnFloatingText(
+            state,
+            stage.hqX,
+            stage.hqY - 72,
+            `🔥 大焚き火 Lv.${state.primitive.bonfireLevel}！ 暖房マス拡大！`,
+            '#fdba74',
+            1.3
+          );
+          cb?.onSave?.(state);
+        }
       }
     }
   }
@@ -620,7 +766,7 @@ function hitResourceNode(
   }
   spawnParticles(state, node.x, node.y, prof.color, 6, 'rect', 120);
 
-  const gained: Record<CarryItemId, number> = { wood: 0, scrap: 0, ice: 0 };
+  const gained: Record<CarryItemId, number> = { wood: 0, stone: 0, meat: 0, fur: 0, scrap: 0, ice: 0 };
 
   if (node.hp <= 0) {
     const maxCarry = getPlayerMaxCarry(state);
@@ -740,14 +886,29 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
         }
       }
     } else if (def.kind === 'generator') {
-      fs.cycleTimer += dt;
+      const hearthMult = state.facilities.cooking_hearth?.built ? 1.22 : 1.0;
+      fs.cycleTimer += dt * hearthMult;
       const cycle = def.cycleTime ?? 4.5;
       if (fs.cycleTimer >= cycle) {
         fs.cycleTimer -= cycle;
-        const produced = Math.max(1, Math.round((def.woodPerCycle ?? 2) * doc.generatorYieldMult));
-        fs.pendingWood = Math.min(50, fs.pendingWood + produced);
+        if (def.woodPerCycle) {
+          const produced = Math.max(1, Math.round(def.woodPerCycle * doc.generatorYieldMult));
+          fs.pendingWood = Math.min(50, fs.pendingWood + produced);
+        }
+        if (def.stonePerCycle) {
+          const produced = Math.max(1, Math.round(def.stonePerCycle * doc.generatorYieldMult));
+          fs.pendingStone = Math.min(50, fs.pendingStone + produced);
+        }
+        if (def.meatPerCycle) {
+          const produced = Math.max(1, Math.round(def.meatPerCycle * doc.generatorYieldMult));
+          fs.pendingMeat = Math.min(40, fs.pendingMeat + produced);
+        }
+        if (def.furPerCycle) {
+          const produced = Math.max(1, Math.round(def.furPerCycle * doc.generatorYieldMult));
+          fs.pendingFur = Math.min(40, fs.pendingFur + produced);
+        }
         fs.flashTimer = 1;
-        spawnParticles(state, fs.cashPileX, fs.cashPileY, '#d97706', 4, 'rect', 60);
+        spawnParticles(state, fs.cashPileX, fs.cashPileY, def.color, 4, 'rect', 60);
       }
     } else if (def.kind === 'turret') {
       if (fs.turretCooldown > 0) fs.turretCooldown -= dt;
@@ -1097,17 +1258,33 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
             state.inventory[k as CarryItemId] += amt;
           }
         }
+        if (camp.id === 'camp_z4_north_boss') {
+          state.primitive.chieftainDefeated = true;
+        }
         cb?.onSfx?.('buildComplete');
         spawnCelebrationConfetti(state, camp.x, camp.y, 28);
-        spawnFloatingText(state, camp.x, camp.y - 54, `⚔️ ${campDef.name} 制圧！ +💵${bonusCash}`, '#fde047', 1.25);
+        spawnFloatingText(
+          state,
+          camp.x,
+          camp.y - 54,
+          camp.id === 'camp_z4_north_boss'
+            ? '👑 北の族長を撃破！時代の夜明けが近い！'
+            : `⚔️ ${campDef.name} 制圧！`,
+          '#fde047',
+          1.25
+        );
         cb?.onSave?.(state);
       }
     }
   }
 
-  // 2. Periodic Base Raids (HQ >= 2)
+  // 2. Periodic Base Raids (Era 1 Ch 3+ or Era 2+)
   const baseRaiders = state.raiders.filter((r) => r.campId === null);
-  if (state.hqLevel >= 2 && baseRaiders.length === 0) {
+  const raidsAllowed = state.hqLevel >= 2 || state.primitive.chapter >= 3;
+  if (raidsAllowed && baseRaiders.length === 0) {
+    if (state.raidWave > state.primitive.raidsRepelled && state.hqLevel === 1) {
+      state.primitive.raidsRepelled = state.raidWave;
+    }
     state.raidTimer -= dt;
     if (state.raidTimer <= 0) {
       state.raidWave += 1;

@@ -9,6 +9,7 @@ import {
   isSectorUnlockable,
   TILE_SIZE,
 } from '../sim/grid';
+import { getBonfireUpgradeCost, type FrozenSurvivorState } from '../sim/primitive';
 import { getTotalItemCount } from '../sim/stack';
 import {
   getPlayerToolTier,
@@ -23,7 +24,7 @@ import type {
   RivalCampState,
 } from '../sim/types';
 import { drawItemIconWorld } from './characters';
-import { drawManagedSprite, roundRectPath } from './spriteRenderer';
+import { drawAnimatedCharacterSprite, drawManagedSprite, roundRectPath } from './spriteRenderer';
 
 function computeCostProgress(cost: Readonly<ItemCostMap>, paid: Readonly<Partial<Record<ItemId, number>>>): number {
   let total = 0;
@@ -47,39 +48,65 @@ export function drawConstructionPads(
 ): void {
   const pulse = 1 + Math.sin(state.time * 4.2) * 0.03;
 
-  // Adjacent locked territory sectors (3x3 / 5x3 snow clearing pads)
-  for (const sector of state.grid.sectors) {
-    if (!isSectorUnlockable(state.grid, sector)) continue;
-    const cost = getEffectiveSectorCost(state.grid, sector);
-    const paid = state.grid.sectorPaid[sector.id] ?? {};
-    const rem = getRemainingCost(cost, paid);
-    const progress = computeCostProgress(cost, paid);
-    const pad = getSectorPadWorldPos(state.grid, sector);
-    drawSinglePad(
-      ctx,
-      state,
-      pad.x,
-      pad.y,
-      `🔒 ${sector.name}`,
-      rem,
-      progress,
-      pulse,
-      '#0284c7',
-      'sector'
-    );
+  // Adjacent locked territory sectors (shown from Chapter 1+ so Ch 0 focuses on bonfire & survivors)
+  if (state.hqLevel > 1 || state.primitive.chapter >= 1) {
+    for (const sector of state.grid.sectors) {
+      if (!isSectorUnlockable(state.grid, sector)) continue;
+      const cost = getEffectiveSectorCost(state.grid, sector);
+      const paid = state.grid.sectorPaid[sector.id] ?? {};
+      const rem = getRemainingCost(cost, paid);
+      const progress = computeCostProgress(cost, paid);
+      const pad = getSectorPadWorldPos(state.grid, sector);
+      drawSinglePad(
+        ctx,
+        state,
+        pad.x,
+        pad.y,
+        `🔒 ${sector.name}`,
+        rem,
+        progress,
+        pulse,
+        '#0284c7',
+        'sector'
+      );
+    }
   }
 
-  // Unlocked unbuilt facility pads
+  // Unlocked unbuilt facility pads (gated by Era AND Chapter in Era 1)
   for (const def of state.stage.facilities) {
     const fs = state.facilities[def.id];
     if (fs.built || def.unlockHqLevel > state.hqLevel) continue;
+    if (state.hqLevel === 1 && (def.minChapter ?? 0) > state.primitive.chapter) continue;
     const rem = getRemainingCost(def.cost, fs.paid);
     const progress = computeCostProgress(def.cost, fs.paid);
     drawSinglePad(ctx, state, def.padX, def.padY, def.shortName, rem, progress, pulse, def.color, 'facility');
   }
 
-  // HQ Era Upgrade Pad
-  if (isHqUpgradeReadyToShow(state)) {
+  // Era 1 Bonfire Upgrade Pad (Lv 1 -> Lv 5, shown from Chapter 1+ until Lv 5)
+  if (
+    state.hqLevel === 1 &&
+    state.primitive.chapter >= 1 &&
+    state.primitive.bonfireLevel < 5
+  ) {
+    const bonfireCost = getBonfireUpgradeCost(state.primitive.bonfireLevel);
+    if (bonfireCost) {
+      const rem = getRemainingCost(bonfireCost, state.primitive.bonfirePaid);
+      const progress = computeCostProgress(bonfireCost, state.primitive.bonfirePaid);
+      drawSinglePad(
+        ctx,
+        state,
+        state.stage.hqPadX,
+        state.stage.hqPadY,
+        `🔥 焚き火 Lv.${state.primitive.bonfireLevel + 1}`,
+        rem,
+        progress,
+        pulse,
+        '#f97316',
+        'hq'
+      );
+    }
+  } else if (isHqUpgradeReadyToShow(state)) {
+    // HQ Era Upgrade Pad (only shows in Era 1 once all 5 Era 2 conditions are met!)
     const hqDef = getStage1HqDef(state.hqLevel);
     const nextDef = getStage1HqDef((state.hqLevel + 1) as typeof state.hqLevel);
     const rem = getRemainingCost(hqDef.upgradeCost, state.hqPaid);
@@ -154,7 +181,7 @@ function drawSinglePad(
 
   // Build color-coded have/need cost segments (e.g. 🪵 3/8 -> red when short, green when ready)
   const segments: CostSegment[] = [];
-  for (const itemId of ['wood', 'scrap', 'ice', 'cash'] as const) {
+  for (const itemId of ['wood', 'stone', 'meat', 'fur', 'scrap', 'ice', 'cash'] as const) {
     const need = rem[itemId];
     if (need && need > 0) {
       const have = getAvailableItemCount(state, itemId);
@@ -316,20 +343,121 @@ export function drawHq(
     }
   }
 
-  // Compact Era badge above HQ (subtle so it doesn't clutter)
-  const badgeY = state.hqLevel >= 6 ? -156 : -106;
-  const tagText = `Era ${hqDef.level}`;
-  ctx.font = '900 10.5px system-ui, sans-serif';
-  const tw = 52;
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-  ctx.strokeStyle = domDef ? domDef.accentColor : '#facc15';
-  ctx.lineWidth = 1.4;
-  roundRectPath(ctx, -tw / 2, badgeY, tw, 18, 7);
+  // Era 1 shows Bonfire Lv + live Fuel gauge (no Era badge during Ch 0 opening!)
+  if (state.hqLevel === 1) {
+    const fuel = Math.max(0, Math.min(100, state.primitive.bonfireFuel));
+    const low = fuel < 28;
+    const badgeY = -108;
+    const tw = 82;
+    ctx.fillStyle = low ? 'rgba(127, 29, 29, 0.88)' : 'rgba(15, 23, 42, 0.78)';
+    ctx.strokeStyle = low ? '#f87171' : '#fb923c';
+    ctx.lineWidth = 1.6;
+    roundRectPath(ctx, -tw / 2, badgeY, tw, 24, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '900 10px "Noto Sans JP", system-ui, sans-serif';
+    ctx.fillStyle = low ? '#fecaca' : '#fed7aa';
+    ctx.textAlign = 'center';
+    ctx.fillText(`🔥 焚き火 Lv.${state.primitive.bonfireLevel}`, 0, badgeY + 10.5);
+
+    // Mini fuel bar
+    const bw = tw - 12;
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    roundRectPath(ctx, -bw / 2, badgeY + 15, bw, 5, 2.5);
+    ctx.fill();
+    ctx.fillStyle = low ? '#ef4444' : fuel < 55 ? '#f59e0b' : '#4ade80';
+    roundRectPath(ctx, -bw / 2, badgeY + 15, Math.max(3, (bw * fuel) / 100), 5, 2.5);
+    ctx.fill();
+  } else {
+    const badgeY = state.hqLevel >= 6 ? -156 : -106;
+    const tagText = `Era ${hqDef.level}`;
+    ctx.font = '900 10.5px system-ui, sans-serif';
+    const tw = 52;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.strokeStyle = domDef ? domDef.accentColor : '#facc15';
+    ctx.lineWidth = 1.4;
+    roundRectPath(ctx, -tw / 2, badgeY, tw, 18, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef08a';
+    ctx.textAlign = 'center';
+    ctx.fillText(tagText, 0, badgeY + 12.5);
+  }
+
+  ctx.restore();
+}
+
+export function drawFrozenSurvivor(
+  ctx: CanvasRenderingContext2D,
+  assets: SpriteAssetManager,
+  surv: Readonly<FrozenSurvivorState>,
+  time: number
+): void {
+  const shiver = Math.sin(time * 24 + surv.x) * (1.8 * (1 - surv.thawProgress));
+  ctx.save();
+  ctx.translate(surv.x + shiver, surv.y);
+
+  // Ice block glow base
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(0, 6, 22, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Draw single front-facing chibi frame tinted icy blue
+  ctx.save();
+  ctx.filter = 'hue-rotate(175deg) saturate(1.25) brightness(1.18)';
+  const drew = drawAnimatedCharacterSprite(ctx, assets, surv.allyId, {
+    x: 0,
+    y: 4,
+    scale: 0.95,
+    facingVisual: 1,
+    moveAngle: Math.PI / 2,
+    walkPhase: 0,
+    moveRatio: 0,
+  });
+  ctx.restore();
+
+  if (!drew) {
+    ctx.fillStyle = '#93c5fd';
+    ctx.beginPath();
+    ctx.arc(0, -16, 12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Translucent crystalline ice shell around survivor
+  const iceAlpha = Math.max(0.15, 0.52 * (1 - surv.thawProgress * 0.8));
+  ctx.fillStyle = `rgba(186, 230, 253, ${iceAlpha.toFixed(2)})`;
+  ctx.strokeStyle = 'rgba(224, 242, 254, 0.9)';
+  ctx.lineWidth = 1.8;
+  roundRectPath(ctx, -17, -38, 34, 44, 10);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = '#fef08a';
+
+  // Floating help / thaw pill
+  const thawing = surv.thawProgress > 0.02;
+  const label = thawing ? `🔥 解凍中 ${Math.round(surv.thawProgress * 100)}%` : `🧊 助けて！(${surv.name})`;
+  ctx.font = '800 10px "Noto Sans JP", system-ui, sans-serif';
+  const tw = Math.max(76, ctx.measureText(label).width + 14);
+  ctx.fillStyle = thawing ? 'rgba(154, 52, 18, 0.9)' : 'rgba(12, 74, 110, 0.88)';
+  ctx.strokeStyle = thawing ? '#fb923c' : '#7dd3fc';
+  ctx.lineWidth = 1.4;
+  roundRectPath(ctx, -tw / 2, -62, tw, thawing ? 22 : 18, 7);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#f8fafc';
   ctx.textAlign = 'center';
-  ctx.fillText(tagText, 0, badgeY + 12.5);
+  ctx.fillText(label, 0, -49.5);
+
+  if (thawing) {
+    const bw = tw - 12;
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    roundRectPath(ctx, -bw / 2, -45, bw, 4, 2);
+    ctx.fill();
+    ctx.fillStyle = '#4ade80';
+    roundRectPath(ctx, -bw / 2, -45, Math.max(3, bw * surv.thawProgress), 4, 2);
+    ctx.fill();
+  }
 
   ctx.restore();
 }
@@ -458,6 +586,24 @@ export function drawFacilityPile(
     const stacks = Math.min(6, Math.max(1, Math.ceil(fs.pendingWood / 3)));
     for (let i = 0; i < stacks; i++) {
       drawItemIconWorld(ctx, assets, 'wood', 0, -i * 4.5 + bob, 1.0);
+    }
+  }
+  if (fs.pendingStone >= 1) {
+    const stacks = Math.min(6, Math.max(1, Math.ceil(fs.pendingStone / 3)));
+    for (let i = 0; i < stacks; i++) {
+      drawItemIconWorld(ctx, assets, 'stone', 0, -i * 4.5 + bob, 1.0);
+    }
+  }
+  if (fs.pendingMeat >= 1) {
+    const stacks = Math.min(5, Math.max(1, Math.ceil(fs.pendingMeat / 2)));
+    for (let i = 0; i < stacks; i++) {
+      drawItemIconWorld(ctx, assets, 'meat', -5, -i * 4.5 + bob, 0.95);
+    }
+  }
+  if (fs.pendingFur >= 1) {
+    const stacks = Math.min(5, Math.max(1, Math.ceil(fs.pendingFur / 2)));
+    for (let i = 0; i < stacks; i++) {
+      drawItemIconWorld(ctx, assets, 'fur', 6, -i * 4.5 + bob, 0.95);
     }
   }
 

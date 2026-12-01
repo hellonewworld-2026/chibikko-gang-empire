@@ -18,8 +18,23 @@ const MAX_SAFE_HP = 10000;
 const MAX_WARMTH = 100;
 const MAX_FEVER_METER = 100;
 
-const VALID_ITEM_IDS: readonly ItemId[] = ['wood', 'scrap', 'ice', 'cash'] as const;
-const VALID_CARRY_ITEM_IDS: readonly CarryItemId[] = ['wood', 'scrap', 'ice'] as const;
+const VALID_ITEM_IDS: readonly ItemId[] = [
+  'wood',
+  'stone',
+  'meat',
+  'fur',
+  'scrap',
+  'ice',
+  'cash',
+] as const;
+const VALID_CARRY_ITEM_IDS: readonly CarryItemId[] = [
+  'wood',
+  'stone',
+  'meat',
+  'fur',
+  'scrap',
+  'ice',
+] as const;
 const VALID_EMPIRE_PATHS: readonly EmpirePath[] = [
   'commerce',
   'combat',
@@ -30,6 +45,9 @@ const VALID_EMPIRE_PATHS: readonly EmpirePath[] = [
 const VALID_UPGRADE_KEYS: readonly UpgradeKey[] = ['speed', 'carry', 'power', 'income'] as const;
 const VALID_TECH_IDS: readonly TechId[] = [
   'fire_craft',
+  'stone_tools',
+  'fur_clothing',
+  'tribal_tactics',
   'iron_forging',
   'warm_scarf',
   'steam_heating',
@@ -43,6 +61,16 @@ const VALID_TECH_IDS: readonly TechId[] = [
   'neo_empire_core',
 ] as const;
 const VALID_FACILITY_IDS: readonly FacilityId[] = [
+  'straw_tent_1',
+  'branch_camp',
+  'straw_tent_2',
+  'stone_quarry',
+  'hunter_lodge',
+  'cooking_hearth',
+  'stone_workshop',
+  'tannery',
+  'watch_tower',
+  'ancestral_totem',
   'lemonade_stand',
   'wood_shed',
   'henchman_1',
@@ -87,6 +115,18 @@ export interface SavedFacilityState {
   pendingWood: number;
 }
 
+export interface SavedPrimitiveState {
+  chapter: 0 | 1 | 2 | 3 | 4;
+  bonfireLevel: 1 | 2 | 3 | 4 | 5;
+  bonfireFuel: number;
+  bonfirePaid: Partial<Record<ItemId, number>>;
+  openingWoodStoked: number;
+  raidsRepelled: number;
+  coldSnapSurvived: boolean;
+  chieftainDefeated: boolean;
+  rescuedSurvivorIds: string[];
+}
+
 export interface SaveSchemaV2 {
   schemaVersion: 2;
   activeStageId: string;
@@ -101,6 +141,7 @@ export interface SaveSchemaV2 {
   clearedObstacleIds: string[];
   unlockedSectorIds?: string[];
   sectorPaid?: Record<string, Partial<Record<ItemId, number>>>;
+  primitive?: SavedPrimitiveState;
   empire: SavedEmpireState;
   dayTime: number;
   feverMeter: number;
@@ -170,6 +211,9 @@ export function createDefaultSaveV2(): SaveSchemaV2 {
     activeStageId: DEFAULT_STAGE_ID,
     inventory: {
       wood: 0,
+      stone: 0,
+      meat: 0,
+      fur: 0,
       scrap: 0,
       ice: 0,
       cash: 0,
@@ -329,6 +373,32 @@ export function sanitizeSaveV2(raw: unknown): SaveSchemaV2 {
     }
   }
 
+  let primitive: SavedPrimitiveState | undefined;
+  if (isRecord(raw['primitive'])) {
+    const rp = raw['primitive'];
+    const rescuedIds: string[] = [];
+    const seenRescued = new Set<string>();
+    if (Array.isArray(rp['rescuedSurvivorIds'])) {
+      for (const s of rp['rescuedSurvivorIds']) {
+        if (typeof s === 'string' && s.length > 0 && !seenRescued.has(s)) {
+          seenRescued.add(s);
+          rescuedIds.push(s);
+        }
+      }
+    }
+    primitive = {
+      chapter: sanitizeClampedInt(rp['chapter'], 0, 4, 0) as 0 | 1 | 2 | 3 | 4,
+      bonfireLevel: sanitizeClampedInt(rp['bonfireLevel'], 1, 5, 1) as 1 | 2 | 3 | 4 | 5,
+      bonfireFuel: sanitizeClampedFloat(rp['bonfireFuel'], 0, 100, 28),
+      bonfirePaid: sanitizePartialItemRecord(rp['bonfirePaid']),
+      openingWoodStoked: sanitizeNonNegInt(rp['openingWoodStoked'], 0),
+      raidsRepelled: sanitizeNonNegInt(rp['raidsRepelled'], 0),
+      coldSnapSurvived: Boolean(rp['coldSnapSurvived']),
+      chieftainDefeated: Boolean(rp['chieftainDefeated']),
+      rescuedSurvivorIds: rescuedIds,
+    };
+  }
+
   return {
     schemaVersion: 2,
     activeStageId,
@@ -343,6 +413,7 @@ export function sanitizeSaveV2(raw: unknown): SaveSchemaV2 {
     clearedObstacleIds,
     ...(unlockedSectorIds.length > 0 ? { unlockedSectorIds } : {}),
     ...(Object.keys(sectorPaid).length > 0 ? { sectorPaid } : {}),
+    ...(primitive ? { primitive } : {}),
     empire,
     dayTime,
     feverMeter: sanitizeClampedFloat(raw['feverMeter'], 0, MAX_FEVER_METER, 0),
@@ -402,6 +473,9 @@ export function migrateV1ToV2(v1: unknown, maxCarryOverride?: number): SaveSchem
     ...base,
     inventory: {
       wood: stashWood + overflowWood,
+      stone: 0,
+      meat: 0,
+      fur: 0,
       scrap: 0,
       ice: 0,
       cash: sanitizeNonNegInt(v1['cash'], 0),

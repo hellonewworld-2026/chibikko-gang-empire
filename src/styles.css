@@ -1027,3 +1027,29 @@ body {
 }
 
 
+
+button.pill {
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+button.pill:active {
+  transform: scale(0.95);
+}
+
+.pill-guide-active {
+  border-color: #fde047 !important;
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.55) !important;
+}
+
+.pill-fuel {
+  border-color: rgba(251, 146, 60, 0.65);
+}
+
+.pill-danger {
+  background: rgba(153, 27, 27, 0.9) !important;
+  border-color: #f87171 !important;
+  color: #fecaca !important;
+}

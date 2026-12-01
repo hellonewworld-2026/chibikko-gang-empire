@@ -4,6 +4,7 @@ import { COLD_GEARS } from '../data/tools';
 import { computeDoctrineModifiers } from './empire';
 import { getFeverMultipliers } from './fever';
 import { isTileWarm, TILE_SIZE, worldToTile, type HeatSource } from './grid';
+import { BONFIRE_HEAT_TILES, getBonfireHeatIntensity } from './primitive';
 import { dropStackFractionOnFaint } from './stack';
 import { computeTechBonuses } from './tech';
 import type { GameState } from './types';
@@ -40,7 +41,8 @@ export function getTotalColdResistance(state: Readonly<GameState>): number {
   const tech = computeTechBonuses(state.unlockedTechIds);
   const doc = computeDoctrineModifiers(state.empire);
   const gearResist = COLD_GEARS[tech.coldGear].coldResist;
-  return Math.min(MAX_COLD_RESIST, gearResist + tech.coldResistBonus + doc.coldResistBonus);
+  const tanneryBonus = state.facilities.tannery?.built ? 0.2 : 0;
+  return Math.min(MAX_COLD_RESIST, gearResist + tech.coldResistBonus + doc.coldResistBonus + tanneryBonus);
 }
 
 export function getPlayerDamageReduction(state: Readonly<GameState>): number {
@@ -69,14 +71,29 @@ export function updatePlayerSurvival(state: GameState, dt: number): SurvivalTick
   const warmRadius = getEffectiveWarmRadius(state);
   const zone = getZoneForDistance(distFromHq, state.stage);
   const tile = worldToTile(state.grid.origin, p.x, p.y);
+  const bonfireTiles =
+    state.hqLevel === 1
+      ? BONFIRE_HEAT_TILES[state.primitive.bonfireLevel]
+      : Math.max(BONFIRE_HEAT_TILES[state.primitive.bonfireLevel], warmRadius / TILE_SIZE);
+  const intensity = state.hqLevel === 1 ? getBonfireHeatIntensity(state.primitive) : 1;
   const heatSources: HeatSource[] = [
     {
       tx: state.grid.origin.hqTileX,
       ty: state.grid.origin.hqTileY,
-      radiusTiles: Math.max(2.6, warmRadius / TILE_SIZE),
-      intensity: 1,
+      radiusTiles: bonfireTiles,
+      intensity,
     },
   ];
+  for (const def of state.stage.facilities) {
+    if (!def.heatRadiusTiles || !state.facilities[def.id]?.built) continue;
+    const t = worldToTile(state.grid.origin, def.x, def.y);
+    heatSources.push({
+      tx: t.tx,
+      ty: t.ty,
+      radiusTiles: def.heatRadiusTiles,
+      intensity: Math.max(0.5, intensity),
+    });
+  }
   const inSnow = !isTileWarm(state.grid, tile.tx, tile.ty, heatSources);
   const fever = getFeverMultipliers(state.fever);
   const tech = computeTechBonuses(state.unlockedTechIds);

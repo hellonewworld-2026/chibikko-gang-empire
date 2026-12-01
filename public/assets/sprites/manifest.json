@@ -23,13 +23,15 @@
       "id": "boss_lv1",
       "path": "boss/boss_lv1_sheet.png",
       "category": "boss",
-      "source": "blender_colab",
+      "source": "nano_banana_turnaround",
       "width": 640,
       "height": 1536,
       "anchorX": 0.5,
-      "anchorY": 0.859,
-      "displayWidth": 48,
-      "displayHeight": 58,
+      "anchorY": 0.891,
+      "displayWidth": 51,
+      "displayHeight": 61,
+      "visibleWidth": 41,
+      "visibleHeight": 48,
       "facingDefault": 1,
       "sheet": {
         "cols": 4,
@@ -38,9 +40,7 @@
         "frameHeight": 192,
         "directions": 8,
         "framesPerDir": 4
-      },
-      "visibleWidth": 39,
-      "visibleHeight": 46
+      }
     },
     "boss_lv2": {
       "id": "boss_lv2",

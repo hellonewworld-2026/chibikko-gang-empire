@@ -22,7 +22,12 @@ export function drawItemIconWorld(
   scale = 1
 ): void {
   const def = ITEMS[item];
-  if (drawManagedSprite(ctx, assets, def.spriteId, { x, y, scale: scale * 0.78 })) {
+  if (
+    item !== 'stone' &&
+    item !== 'meat' &&
+    item !== 'fur' &&
+    drawManagedSprite(ctx, assets, def.spriteId, { x, y, scale: scale * 0.78 })
+  ) {
     return;
   }
 
@@ -30,7 +35,40 @@ export function drawItemIconWorld(
   ctx.translate(x, y);
   ctx.scale(scale * 0.85, scale * 0.85);
 
-  if (item === 'wood') {
+  if (item === 'stone') {
+    ctx.fillStyle = '#9ca3af';
+    ctx.strokeStyle = '#374151';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 9, 6.5, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#e5e7eb';
+    ctx.beginPath();
+    ctx.ellipse(-2.5, -2, 3.5, 2, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item === 'meat') {
+    ctx.fillStyle = '#dc2626';
+    ctx.strokeStyle = '#7f1d1d';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 9, 6, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef2f2';
+    ctx.beginPath();
+    ctx.arc(-4, 0, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item === 'fur') {
+    ctx.fillStyle = '#b45309';
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 1.6;
+    roundRectPath(ctx, -9, -5.5, 18, 11, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fde68a';
+    ctx.fillRect(-5, -2.5, 10, 5);
+  } else if (item === 'wood') {
     ctx.fillStyle = '#d97706';
     ctx.strokeStyle = '#78350f';
     ctx.lineWidth = 1.6;

@@ -3,6 +3,9 @@ import type { ColdGearId, EraLevel, ToolTier } from './tools';
 
 export const TECH_IDS = [
   'fire_craft',
+  'stone_tools',
+  'fur_clothing',
+  'tribal_tactics',
   'iron_forging',
   'warm_scarf',
   'steam_heating',
@@ -14,6 +17,13 @@ export const TECH_IDS = [
   'plasma_mining',
   'energy_shield',
   'neo_empire_core',
+] as const;
+
+export const PRIMITIVE_TECH_IDS = [
+  'fire_craft',
+  'stone_tools',
+  'fur_clothing',
+  'tribal_tactics',
 ] as const;
 
 export type TechId = (typeof TECH_IDS)[number];
@@ -54,19 +64,65 @@ export interface TechDef {
 export const TECH_TREE: readonly TechDef[] = [
   {
     id: 'fire_craft',
-    name: '火起こし＆焚き火改良',
+    name: '火起こし＆石囲い炉',
     icon: '🔥',
     requiredEra: 1,
     prerequisiteTechIds: [],
-    cost: { wood: 10, cash: 30 },
+    cost: { wood: 26, stone: 10 },
     scienceScore: 12,
     effects: {
       warmRadiusBonus: 35,
       campfireHealMult: 1.35,
-      coldResistBonus: 0.05,
+      coldResistBonus: 0.08,
     },
-    summary: '暖房圏+35・焚き火回復+35%・防寒+5%',
-    description: 'ドラム缶の焚き火を改良し、シマの暖かい範囲と回復速度を引き上げる基礎技術。',
+    summary: '暖房圏+35・焚き火回復+35%・防寒+8%',
+    description: '大焚き火を石で囲い、燃料効率と暖かいマスを広げる原始の基礎技術。',
+  },
+  {
+    id: 'stone_tools',
+    name: '打製石器（石斧＆石つるはし）',
+    icon: '🪓',
+    requiredEra: 1,
+    prerequisiteTechIds: ['fire_craft'],
+    cost: { wood: 75, stone: 55 },
+    scienceScore: 18,
+    effects: {
+      unlockedToolTier: 2,
+      harvestSpeedMult: 1.2,
+    },
+    summary: 'Tier 2 石器ツール解禁・採集速度+20%',
+    description: '石斧と石つるはしを打ち出し、硬い岩場・獣の巣・外周の障害物を切り開く。',
+  },
+  {
+    id: 'fur_clothing',
+    name: '毛皮の防寒コート',
+    icon: '🧥',
+    requiredEra: 1,
+    prerequisiteTechIds: ['fire_craft'],
+    cost: { wood: 65, stone: 35, fur: 40 },
+    scienceScore: 16,
+    effects: {
+      grantsColdGear: 'warm_scarf',
+      coldResistBonus: 0.12,
+    },
+    summary: '防寒装備 Tier 1・寒波耐性大幅アップ',
+    description: 'なめした毛皮で全身を包み、大寒波や遠方の極寒マスでも活動できるようにする。',
+  },
+  {
+    id: 'tribal_tactics',
+    name: '骨やり＆部族防衛陣',
+    icon: '🦴',
+    requiredEra: 1,
+    prerequisiteTechIds: ['stone_tools', 'fur_clothing'],
+    cost: { wood: 110, stone: 80, meat: 55, fur: 48 },
+    scienceScore: 22,
+    effects: {
+      combatDamageMult: 1.35,
+      crewSpeedMult: 1.15,
+      maxHpBonus: 30,
+    },
+    summary: '攻撃力+35%・仲間速度+15%・最大HP+30',
+    description: '骨やりと合図の角笛で部族を統率し、隣の部族の襲撃と族長戦に備える。',
   },
   {
     id: 'iron_forging',
@@ -235,20 +291,9 @@ export const TECH_TREE: readonly TechDef[] = [
   },
 ];
 
-export const TECH_MAP: Readonly<Record<TechId, TechDef>> = {
-  fire_craft: TECH_TREE[0],
-  iron_forging: TECH_TREE[1],
-  warm_scarf: TECH_TREE[2],
-  steam_heating: TECH_TREE[3],
-  gang_tactics: TECH_TREE[4],
-  power_tools: TECH_TREE[5],
-  urban_neon: TECH_TREE[6],
-  thermal_suit: TECH_TREE[7],
-  cyber_logistics: TECH_TREE[8],
-  plasma_mining: TECH_TREE[9],
-  energy_shield: TECH_TREE[10],
-  neo_empire_core: TECH_TREE[11],
-};
+export const TECH_MAP: Readonly<Record<TechId, TechDef>> = Object.fromEntries(
+  TECH_TREE.map((tech) => [tech.id, tech])
+) as Readonly<Record<TechId, TechDef>>;
 
 const TECH_ID_SET: ReadonlySet<string> = new Set(TECH_IDS);
 
