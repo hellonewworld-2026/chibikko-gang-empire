@@ -13,108 +13,96 @@
     <main id="app" class="game-shell">
       <canvas id="game-canvas" aria-label="ちびっこギャング帝国 ゲーム画面"></canvas>
 
-      <!-- Top HUD -->
-      <header class="hud-top">
+      <!-- Minimal Top HUD (keeps 88%+ of viewport open for gameplay) -->
+      <header class="hud-top hud-top-minimal">
         <div class="hud-left-col">
-          <div class="hud-resources" aria-live="polite">
-            <div class="pill pill-wood" id="pill-wood" title="廃材（背負い＋保管）">
-              <span class="pill-icon">🪵</span>
-              <span class="pill-val" id="val-wood">0</span>
-              <span class="pill-sub" id="val-carry">(0/14)</span>
+          <div class="hud-resources hud-res-compact" aria-live="polite">
+            <div class="pill pill-sm pill-wood" id="pill-wood" title="廃材（背負い＋保管）">
+              <span>🪵</span><span id="val-wood">0</span><span class="pill-sub" id="val-carry">0/14</span>
             </div>
-            <div class="pill pill-scrap hidden" id="pill-scrap" title="鉄スクラップ">
-              <span class="pill-icon">🔩</span>
-              <span class="pill-val" id="val-scrap">0</span>
+            <div class="pill pill-sm pill-scrap hidden" id="pill-scrap" title="鉄スクラップ">
+              <span>🔩</span><span id="val-scrap">0</span>
             </div>
-            <div class="pill pill-ice hidden" id="pill-ice" title="極寒クリスタル氷">
-              <span class="pill-icon">🧊</span>
-              <span class="pill-val" id="val-ice">0</span>
+            <div class="pill pill-sm pill-ice hidden" id="pill-ice" title="極寒クリスタル氷">
+              <span>🧊</span><span id="val-ice">0</span>
             </div>
-            <div class="pill pill-cash" id="pill-cash" title="キャッシュ">
-              <span class="pill-icon">💵</span>
-              <span class="pill-val" id="val-cash">0</span>
-            </div>
-            <div class="pill pill-rank" id="pill-rank" title="文明時代＆ボスランク">
-              <span class="pill-icon">👑</span>
-              <span class="pill-val" id="val-rank">Era 1 貧乏人キッズ</span>
-            </div>
-            <div class="pill pill-tool" id="pill-tool" title="現在の採掘・開拓ツール">
-              <span class="pill-val" id="val-tool">🪨 Tier 1 原始</span>
-            </div>
-            <div class="pill pill-empire" id="val-empire" title="5系統の帝国のかたち">
-              無所属ちびっこ組
-            </div>
-            <div class="pill pill-crew" id="pill-crew" title="子分・用心棒">
-              <span class="pill-icon">👥</span>
-              <span class="pill-val" id="val-crew">0</span>
-            </div>
-            <div class="pill pill-daynight" id="val-daynight" title="時間帯（夜は極寒）">
-              ☀️ 昼
+            <div class="pill pill-sm pill-cash" id="pill-cash" title="キャッシュ">
+              <span>💵</span><span id="val-cash">0</span>
             </div>
           </div>
 
-          <!-- Survival HP / Warmth / Boss Time Strip -->
-          <div class="hud-vitals">
-            <div class="vital-meter" title="体力 (HP)">
-              <span class="vital-lbl">❤️</span>
-              <div class="vital-track"><div class="vital-fill fill-hp" id="bar-hp" style="width:100%"></div></div>
-              <span class="vital-num" id="val-hp">100/100</span>
+          <!-- Ultra-slim Survival Bars (HP & Warmth) -->
+          <div class="hud-vitals-slim">
+            <div class="slim-bar-wrap" title="体力 (HP)">
+              <span class="slim-ico">❤️</span>
+              <div class="slim-track"><div class="vital-fill fill-hp" id="bar-hp" style="width:100%"></div></div>
             </div>
-            <div class="vital-meter" title="体温（0%で凍傷ダメージ）">
-              <span class="vital-lbl">🔥</span>
-              <div class="vital-track"><div class="vital-fill fill-warmth" id="bar-warmth" style="width:100%"></div></div>
-              <span class="vital-num" id="val-warmth">100%</span>
-            </div>
-            <div class="vital-meter fever-meter" id="fever-wrap" title="連続アクションで🔥ボスタイム発動！">
-              <div class="vital-track fever-track"><div class="vital-fill fill-fever" id="bar-fever" style="width:0%"></div></div>
-              <span class="vital-num fever-txt" id="val-fever">🔥 ボスタイム (0%)</span>
+            <div class="slim-bar-wrap" title="体温（0%で凍傷ダメージ）">
+              <span class="slim-ico">🔥</span>
+              <div class="slim-track"><div class="vital-fill fill-warmth" id="bar-warmth" style="width:100%"></div></div>
             </div>
           </div>
         </div>
 
         <div class="hud-actions">
-          <button id="btn-mute" class="icon-btn" type="button" aria-label="サウンド切替" title="サウンド切替">
+          <button id="btn-status" class="pill pill-sm pill-status-btn" type="button" title="帝国ステータス詳細を開閉">
+            <span id="val-era-mini">Era1</span>
+            <span id="val-daynight-mini">☀️</span>
+            <span class="status-caret">▾</span>
+          </button>
+          <button id="btn-mute" class="icon-btn icon-btn-sm" type="button" aria-label="サウンド切替" title="サウンド切替">
             🔊
           </button>
-          <button id="btn-reset" class="icon-btn" type="button" aria-label="最初からやり直す" title="最初からやり直す">
+          <button id="btn-reset" class="icon-btn icon-btn-sm" type="button" aria-label="最初からやり直す" title="最初からやり直す">
             ↺
           </button>
         </div>
       </header>
 
-      <!-- Dynamic Mission & Alert Strip -->
-      <div class="banner-stack">
-        <div class="mission-pill" id="mission-pill">
-          <span class="mission-dot">🎯</span>
+      <!-- Collapsible Empire Status Popover (hidden by default to keep screen uncluttered) -->
+      <aside class="status-popover hidden" id="status-popover">
+        <div class="status-row"><span>👑 ランク</span><strong id="val-rank">Era 1 貧乏人キッズ</strong></div>
+        <div class="status-row"><span>🛠️ 道具</span><strong id="val-tool">🪨 Tier 1 原始</strong></div>
+        <div class="status-row"><span>🏛️ 帝国</span><strong id="val-empire">無所属ちびっこ組</strong></div>
+        <div class="status-row"><span>👥 部下</span><strong id="val-crew">0人</strong></div>
+        <div class="status-row"><span>☀️ 時間帯</span><strong id="val-daynight">☀️ 昼</strong></div>
+        <div class="status-row"><span>❤️ 体力 / 🔥 体温</span><strong><span id="val-hp">100/100</span> ・ <span id="val-warmth">100%</span></strong></div>
+      </aside>
+
+      <!-- Slim Floating Mission & Critical Alert Strip -->
+      <div class="banner-stack banner-stack-slim">
+        <div class="mission-pill mission-pill-slim" id="mission-pill">
+          <span>🎯</span>
           <span id="mission-text">木箱を叩いて廃材を集めよう！</span>
         </div>
         <div class="alert-pill alert-raid hidden" id="raid-banner">
-          ⚠️ ライバル団がシマに襲来！近づいて撃退しろ！
+          ⚠️ ライバル団が襲来！
         </div>
         <div class="alert-pill alert-cold hidden" id="cold-banner">
-          ❄️ 寒波襲来中！シマの外は体温とHPが急減するぞ！
+          ❄️ 寒波・凍傷注意！
         </div>
       </div>
 
-      <!-- Bottom Controls & Action FABs -->
+      <!-- Contextual Boss Time Bar (appears smoothly only when charging or active) -->
+      <div class="fever-float hidden" id="fever-wrap">
+        <div class="vital-track fever-track-wide"><div class="vital-fill fill-fever" id="bar-fever" style="width:0%"></div></div>
+        <span class="fever-txt" id="val-fever">🔥 ボスタイム</span>
+      </div>
+
+      <!-- Bottom Controls & Compact Action FABs -->
       <div class="hud-bottom">
         <div class="controls-hint" id="controls-hint">
-          ドラッグ / WASD・矢印キーで移動（近づくと自動で採集・開拓・建設・戦闘！）
+          ドラッグ / WASD・矢印キーで移動（近づくと自動アクション）
         </div>
         <div class="fab-group">
-          <button id="btn-doctrine" class="upgrade-fab doctrine-fab hidden" type="button">
-            <span class="fab-icon">🏛️</span>
-            <span>帝国方針</span>
-            <span class="fab-badge">!</span>
+          <button id="btn-doctrine" class="upgrade-fab upgrade-fab-sm doctrine-fab hidden" type="button">
+            <span>🏛️</span><span>方針</span><span class="fab-badge">!</span>
           </button>
-          <button id="btn-tech" class="upgrade-fab tech-fab" type="button">
-            <span class="fab-icon">🔬</span>
-            <span>技術研究</span>
+          <button id="btn-tech" class="upgrade-fab upgrade-fab-sm tech-fab" type="button">
+            <span>🔬</span><span>研究</span>
           </button>
-          <button id="btn-upgrades" class="upgrade-fab" type="button">
-            <span class="fab-icon">⚡</span>
-            <span>強化</span>
-            <span class="fab-badge hidden" id="upgrade-badge">!</span>
+          <button id="btn-upgrades" class="upgrade-fab upgrade-fab-sm" type="button">
+            <span>⚡</span><span>強化</span><span class="fab-badge hidden" id="upgrade-badge">!</span>
           </button>
         </div>
       </div>

@@ -42,7 +42,7 @@ export class GameRenderer {
     ctx.save();
 
     const minDim = Math.min(width, height);
-    const zoom = Math.max(0.7, Math.min(1.18, minDim / 640));
+    const zoom = Math.max(0.68, Math.min(1.06, minDim / 700));
     state.camZoom = zoom;
 
     const shakeX = state.screenShake > 0 ? (Math.random() - 0.5) * state.screenShake * 1.4 : 0;
@@ -110,9 +110,10 @@ export class GameRenderer {
     for (const def of state.stage.facilities) {
       const fs = state.facilities[def.id];
       if (!fs.built) continue;
+      const nearFacility = Math.hypot(state.player.x - def.x, state.player.y - def.y) < 140;
       renderables.push({
         y: def.y + 20,
-        draw: (c) => drawFacilityBuilding(c, assets, def, fs, state.time),
+        draw: (c) => drawFacilityBuilding(c, assets, def, fs, state.time, nearFacility),
       });
       if (fs.pendingCash >= 1 || fs.pendingWood >= 1) {
         renderables.push({

@@ -14,6 +14,15 @@ export type SpriteCategory =
   | 'item'
   | 'env';
 
+export interface SpriteSheetMeta {
+  readonly cols: number;
+  readonly rows: number;
+  readonly frameWidth: number;
+  readonly frameHeight: number;
+  readonly directions: number;
+  readonly framesPerDir: number;
+}
+
 export interface SpriteManifestEntry {
   readonly id: string;
   readonly path: string;
@@ -26,6 +35,7 @@ export interface SpriteManifestEntry {
   readonly displayWidth: number;
   readonly displayHeight: number;
   readonly facingDefault?: 1 | -1;
+  readonly sheet?: SpriteSheetMeta;
 }
 
 export interface SpriteManifestSourceMeta {
