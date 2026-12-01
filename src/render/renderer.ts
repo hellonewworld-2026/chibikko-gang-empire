@@ -7,6 +7,7 @@ import {
   drawEnvSnowPine,
   drawFacilityBuilding,
   drawFacilityPile,
+  drawFrozenSurvivor,
   drawHq,
   drawObstacle,
   drawResourceNode,
@@ -115,12 +116,27 @@ export class GameRenderer {
         y: def.y + 20,
         draw: (c) => drawFacilityBuilding(c, assets, def, fs, state.time, nearFacility),
       });
-      if (fs.pendingCash >= 1 || fs.pendingWood >= 1) {
+      if (
+        fs.pendingCash >= 1 ||
+        fs.pendingWood >= 1 ||
+        fs.pendingStone >= 1 ||
+        fs.pendingMeat >= 1 ||
+        fs.pendingFur >= 1
+      ) {
         renderables.push({
           y: fs.cashPileY + 12,
           draw: (c) => drawFacilityPile(c, assets, fs, state.time),
         });
       }
+    }
+
+    // Frozen survivors waiting to be thawed & rescued!
+    for (const surv of state.primitive.survivors) {
+      if (surv.rescued || surv.minChapter > state.primitive.chapter) continue;
+      renderables.push({
+        y: surv.y + 6,
+        draw: (c) => drawFrozenSurvivor(c, assets, surv, state.time),
+      });
     }
 
     // Pickups

@@ -30,7 +30,7 @@ import { canUnlockTech, computeTechBonuses, getEffectiveTechCost, purchaseTech }
 describe('Multi-resource backpack stack (src/sim/stack.ts)', () => {
   it('pushes mixed items up to maxCarry and overflows surplus to HQ inventory', () => {
     const stack: Array<'wood' | 'scrap' | 'ice'> = [];
-    const inv = { wood: 0, scrap: 0, ice: 0, cash: 0 };
+    const inv = { wood: 0, stone: 0, meat: 0, fur: 0, scrap: 0, ice: 0, cash: 0 };
 
     const r1 = addCarriedOrStash(stack, inv, 'wood', 3, 4);
     const r2 = addCarriedOrStash(stack, inv, 'scrap', 3, 4);
@@ -44,7 +44,7 @@ describe('Multi-resource backpack stack (src/sim/stack.ts)', () => {
 
   it('pops matching item from top of stack and consumes stack before inventory', () => {
     const stack: Array<'wood' | 'scrap' | 'ice'> = ['wood', 'ice', 'scrap', 'wood'];
-    const inv = { wood: 5, scrap: 2, ice: 0, cash: 50 };
+    const inv = { wood: 5, stone: 0, meat: 0, fur: 0, scrap: 2, ice: 0, cash: 50 };
 
     expect(popItemFromStack(stack, 'ice')).toBe(true);
     expect(stack).toEqual(['wood', 'scrap', 'wood']);
@@ -61,7 +61,7 @@ describe('Multi-resource backpack stack (src/sim/stack.ts)', () => {
     expect(dropped).toHaveLength(3);
     expect(stack).toHaveLength(3);
 
-    const inv = { wood: 0, scrap: 0, ice: 0, cash: 0 };
+    const inv = { wood: 0, stone: 0, meat: 0, fur: 0, scrap: 0, ice: 0, cash: 0 };
     const moved = stashAllCarried(stack, inv);
     expect(moved.wood).toBe(2);
     expect(moved.scrap).toBe(1);

@@ -6,9 +6,21 @@ import type { EraLevel, ToolTier } from '../tools';
 export type { EraLevel };
 
 export const FACILITY_IDS = [
-  'lemonade_stand',
+  // Era 1 — Primitive Stone Age (10 facilities)
+  'straw_tent_1',
+  'branch_camp',
+  'straw_tent_2',
+  'stone_quarry',
+  'hunter_lodge',
+  'cooking_hearth',
+  'stone_workshop',
+  'tannery',
+  'watch_tower',
+  'ancestral_totem',
+  // Era 2+ — Trade, Industry & Metropolis
   'wood_shed',
   'henchman_1',
+  'lemonade_stand',
   'pizza_stand',
   'turret_west',
   'arcade_corner',
@@ -25,6 +37,11 @@ export type FacilityId = (typeof FACILITY_IDS)[number];
 export type FacilityKind =
   | 'shop'
   | 'generator'
+  | 'housing'
+  | 'hearth'
+  | 'workshop'
+  | 'tannery'
+  | 'totem'
   | 'henchman'
   | 'bodyguard'
   | 'turret'
@@ -49,8 +66,13 @@ export interface FacilityDef {
   readonly shortName: string;
   readonly description: string;
   readonly kind: FacilityKind;
-  readonly spriteId: `facility_${FacilityId}`;
+  readonly spriteId: string;
   readonly unlockHqLevel: EraLevel;
+  /** Minimum Era 1 chapter required before this plot appears (0..4, default 0) */
+  readonly minChapter?: 0 | 1 | 2 | 3 | 4;
+  /** Grid footprint width/height in 64px tiles */
+  readonly tileW?: number;
+  readonly tileH?: number;
   readonly x: number;
   readonly y: number;
   readonly padX: number;
@@ -62,6 +84,12 @@ export interface FacilityDef {
   readonly doctrineScorePoints: number;
   readonly cashPerCycle?: number;
   readonly woodPerCycle?: number;
+  readonly stonePerCycle?: number;
+  readonly meatPerCycle?: number;
+  readonly furPerCycle?: number;
+  readonly popCapBonus?: number;
+  readonly coldResistBonus?: number;
+  readonly heatRadiusTiles?: number;
   readonly cycleTime?: number;
   readonly range?: number;
   readonly damage?: number;
@@ -71,6 +99,9 @@ export interface FacilityDef {
 }
 
 export const RESOURCE_NODE_KINDS = [
+  'fallen_branch',
+  'stone_outcrop',
+  'beast_den',
   'crate',
   'timber',
   'iron_container',

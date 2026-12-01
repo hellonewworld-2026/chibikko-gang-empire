@@ -98,7 +98,7 @@ export function stashAllCarried(
   stack: CarryItemId[],
   inventory: ItemInventory
 ): Record<CarryItemId, number> {
-  const moved: Record<CarryItemId, number> = { wood: 0, scrap: 0, ice: 0 };
+  const moved: Record<CarryItemId, number> = { wood: 0, stone: 0, meat: 0, fur: 0, scrap: 0, ice: 0 };
   while (stack.length > 0) {
     const item = stack.pop()!;
     inventory[item] += 1;

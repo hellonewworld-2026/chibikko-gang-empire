@@ -1,9 +1,17 @@
 import { DOCTRINES } from '../data/doctrines';
+import type { ItemId } from '../data/items';
 import { getStage1HqDef } from '../data/stages/stage1_snowlot';
 import { TOOLS } from '../data/tools';
 import { getUpgradeCost, UPGRADES } from '../data/upgrades';
 import { getDayNightVisual } from '../sim/dayNight';
 import { computeDoctrineModifiers, getEmpireDisplayTitle } from '../sim/empire';
+import {
+  checkEra2Requirements,
+  ERA2_MIN_BONFIRE,
+  ERA2_MIN_POP,
+  ERA2_MIN_SECTORS,
+  getRescuedPopulation,
+} from '../sim/primitive';
 import { getTotalItemCount } from '../sim/stack';
 import {
   getNextObjective,
@@ -14,12 +22,24 @@ import { hasAffordableTech } from '../sim/tech';
 import type { GameState } from '../sim/types';
 
 export interface HudElements {
+  elWoodPill: HTMLElement;
   elWood: HTMLElement;
   elCarry: HTMLElement;
+  elStonePill: HTMLElement;
+  elStone: HTMLElement;
+  elMeatPill: HTMLElement;
+  elMeat: HTMLElement;
+  elFurPill: HTMLElement;
+  elFur: HTMLElement;
+  elFuelPill: HTMLElement;
+  elFuel: HTMLElement;
+  elPopPill: HTMLElement;
+  elPop: HTMLElement;
   elScrapPill: HTMLElement;
   elScrap: HTMLElement;
   elIcePill: HTMLElement;
   elIce: HTMLElement;
+  elCashPill: HTMLElement;
   elCash: HTMLElement;
   elEraMini: HTMLElement;
   elDayNightMini: HTMLElement;
@@ -28,6 +48,9 @@ export interface HudElements {
   elEmpire: HTMLElement;
   elDayNight: HTMLElement;
   elCrew: HTMLElement;
+  elSectors: HTMLElement;
+  elEra2ReqRow: HTMLElement;
+  elEra2Req: HTMLElement;
   elHpBar: HTMLElement;
   elHpText: HTMLElement;
   elWarmthBar: HTMLElement;
@@ -39,13 +62,19 @@ export interface HudElements {
   elRaidBanner: HTMLElement;
   elColdBanner: HTMLElement;
   elUpgradeBadge: HTMLElement;
+  elTechBtn: HTMLElement;
+  elUpgradesBtn: HTMLElement;
   elDoctrineBtn: HTMLElement;
   elControlsHint: HTMLElement;
   elStatusBtn: HTMLElement;
   elStatusPopover: HTMLElement;
 }
 
-export function queryHudElements(): HudElements {
+export interface HudCallbacks {
+  onSelectResourceGuide?: (itemId: ItemId) => void;
+}
+
+export function queryHudElements(cb?: HudCallbacks): HudElements {
   const byId = (id: string): HTMLElement => document.getElementById(id)!;
   const elStatusBtn = byId('btn-status');
   const elStatusPopover = byId('status-popover');
@@ -65,13 +94,42 @@ export function queryHudElements(): HudElements {
     }
   });
 
+  const elWoodPill = byId('pill-wood');
+  const elStonePill = byId('pill-stone');
+  const elMeatPill = byId('pill-meat');
+  const elFurPill = byId('pill-fur');
+
+  for (const [el, itemId] of [
+    [elWoodPill, 'wood'],
+    [elStonePill, 'stone'],
+    [elMeatPill, 'meat'],
+    [elFurPill, 'fur'],
+  ] as const) {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      cb?.onSelectResourceGuide?.(itemId);
+    });
+  }
+
   return {
+    elWoodPill,
     elWood: byId('val-wood'),
     elCarry: byId('val-carry'),
+    elStonePill,
+    elStone: byId('val-stone'),
+    elMeatPill,
+    elMeat: byId('val-meat'),
+    elFurPill,
+    elFur: byId('val-fur'),
+    elFuelPill: byId('pill-fuel'),
+    elFuel: byId('val-fuel'),
+    elPopPill: byId('pill-pop'),
+    elPop: byId('val-pop'),
     elScrapPill: byId('pill-scrap'),
     elScrap: byId('val-scrap'),
     elIcePill: byId('pill-ice'),
     elIce: byId('val-ice'),
+    elCashPill: byId('pill-cash'),
     elCash: byId('val-cash'),
     elEraMini: byId('val-era-mini'),
     elDayNightMini: byId('val-daynight-mini'),
@@ -80,6 +138,9 @@ export function queryHudElements(): HudElements {
     elEmpire: byId('val-empire'),
     elDayNight: byId('val-daynight'),
     elCrew: byId('val-crew'),
+    elSectors: byId('val-sectors'),
+    elEra2ReqRow: byId('row-era2-req'),
+    elEra2Req: byId('val-era2-req'),
     elHpBar: byId('bar-hp'),
     elHpText: byId('val-hp'),
     elWarmthBar: byId('bar-warmth'),
@@ -91,6 +152,8 @@ export function queryHudElements(): HudElements {
     elRaidBanner: byId('raid-banner'),
     elColdBanner: byId('cold-banner'),
     elUpgradeBadge: byId('upgrade-badge'),
+    elTechBtn: byId('btn-tech'),
+    elUpgradesBtn: byId('btn-upgrades'),
     elDoctrineBtn: byId('btn-doctrine'),
     elControlsHint: byId('controls-hint'),
     elStatusBtn,
@@ -99,12 +162,47 @@ export function queryHudElements(): HudElements {
 }
 
 export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
+  const isEra1 = state.hqLevel === 1;
+  const ch = state.primitive.chapter;
+
   const totalWood = getTotalItemCount(state.inventory, state.player.carriedStack, 'wood');
+  const totalStone = getTotalItemCount(state.inventory, state.player.carriedStack, 'stone');
+  const totalMeat = getTotalItemCount(state.inventory, state.player.carriedStack, 'meat');
+  const totalFur = getTotalItemCount(state.inventory, state.player.carriedStack, 'fur');
   const totalScrap = getTotalItemCount(state.inventory, state.player.carriedStack, 'scrap');
   const totalIce = getTotalItemCount(state.inventory, state.player.carriedStack, 'ice');
 
   hud.elWood.textContent = String(totalWood);
   hud.elCarry.textContent = `${state.player.carriedStack.length}/${getPlayerMaxCarry(state)}`;
+
+  // Highlight whichever pill is actively guiding the compass
+  hud.elWoodPill.classList.toggle('pill-guide-active', state.resourceGuideItemId === 'wood');
+  hud.elStonePill.classList.toggle('pill-guide-active', state.resourceGuideItemId === 'stone');
+  hud.elMeatPill.classList.toggle('pill-guide-active', state.resourceGuideItemId === 'meat');
+  hud.elFurPill.classList.toggle('pill-guide-active', state.resourceGuideItemId === 'fur');
+
+  // Progressive resource reveal (Ch 0: Wood + Fuel only! Ch 1: +Stone & Pop! Ch 2: +Meat & Fur! Era 2: +Cash!)
+  hud.elStone.textContent = String(totalStone);
+  hud.elStonePill.classList.toggle('hidden', isEra1 && ch < 1 && totalStone === 0);
+
+  hud.elMeat.textContent = String(totalMeat);
+  hud.elMeatPill.classList.toggle('hidden', isEra1 && ch < 2 && totalMeat === 0);
+
+  hud.elFur.textContent = String(totalFur);
+  hud.elFurPill.classList.toggle('hidden', isEra1 && ch < 2 && totalFur === 0);
+
+  // Bonfire fuel pill (Era 1 core mechanic!)
+  hud.elFuelPill.classList.toggle('hidden', !isEra1);
+  if (isEra1) {
+    const fuelPct = Math.round(state.primitive.bonfireFuel);
+    hud.elFuel.textContent = `${fuelPct}%`;
+    hud.elFuelPill.classList.toggle('pill-danger', fuelPct < 28);
+  }
+
+  // Tribe population pill (Ch 1+ or once first survivor rescued)
+  const pop = getRescuedPopulation(state.primitive);
+  hud.elPop.textContent = `${pop}`;
+  hud.elPopPill.classList.toggle('hidden', isEra1 && ch < 1 && pop === 0);
 
   hud.elScrap.textContent = String(totalScrap);
   hud.elScrapPill.classList.toggle('hidden', totalScrap === 0);
@@ -112,27 +210,41 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
   hud.elIce.textContent = String(totalIce);
   hud.elIcePill.classList.toggle('hidden', totalIce === 0);
 
+  // Cash is completely hidden throughout Era 1 (no money in primitive stone age!)
   hud.elCash.textContent = String(state.inventory.cash);
+  hud.elCashPill.classList.toggle('hidden', isEra1);
+
+  // Progressive button reveal: hide Era/Research/Upgrades in Ch 0 so the opening is ultra-clean
+  hud.elStatusBtn.classList.toggle('hidden', isEra1 && ch === 0);
+  hud.elTechBtn.classList.toggle('hidden', isEra1 && ch < 1);
+  hud.elUpgradesBtn.classList.toggle('hidden', isEra1 && ch < 2);
 
   const hqDef = getStage1HqDef(state.hqLevel);
   const dn = getDayNightVisual(state.dayNight);
-  hud.elEraMini.textContent = `Era${hqDef.level}`;
+  hud.elEraMini.textContent = isEra1 ? `第${ch}章 🔥Lv${state.primitive.bonfireLevel}` : `Era${hqDef.level}`;
   hud.elDayNightMini.textContent = dn.icon;
 
   // Detailed popover fields
-  hud.elRank.textContent = `Era ${hqDef.level} ${hqDef.bossRankName}`;
+  hud.elRank.textContent = isEra1 ? `原始 第${ch}章・焚き火Lv${state.primitive.bonfireLevel}` : `Era ${hqDef.level} ${hqDef.bossRankName}`;
   const tier = getPlayerToolTier(state);
   const toolDef = TOOLS[tier];
   hud.elTool.textContent = `${toolDef.icon} ${toolDef.shortName}`;
 
   const domPath = state.empire.dominantPath;
-  hud.elEmpire.textContent = getEmpireDisplayTitle(state.empire);
-  if (domPath) {
+  hud.elEmpire.textContent = isEra1 ? '原始の焚き火部族' : getEmpireDisplayTitle(state.empire);
+  if (domPath && !isEra1) {
     hud.elStatusBtn.style.borderColor = DOCTRINES[domPath].themeColor;
   }
 
   hud.elDayNight.textContent = `${dn.icon} ${dn.label}`;
   hud.elCrew.textContent = `${state.henchmen.length}人`;
+  hud.elSectors.textContent = `${state.grid.unlockedSectorIds.length}/${ERA2_MIN_SECTORS}区画`;
+
+  hud.elEra2ReqRow.classList.toggle('hidden', !isEra1);
+  if (isEra1) {
+    const req = checkEra2Requirements(state);
+    hud.elEra2Req.textContent = `🔥${req.bonfireLevel}/${ERA2_MIN_BONFIRE} 👥${req.population}/${ERA2_MIN_POP} 🔬${req.primitiveTechs}/4 ${req.chieftainOk ? '👑済' : '⚔️未'}`;
+  }
 
   // Slim Survival Bars
   const hpPct = Math.max(0, Math.min(100, (state.player.hp / Math.max(1, state.player.maxHp)) * 100));
@@ -144,9 +256,9 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
   hud.elWarmthText.textContent = `${Math.round(wPct)}%`;
   hud.elWarmthBar.classList.toggle('bar-cold-danger', wPct < 28);
 
-  // Contextual Boss Time bar: show only when actively charging (>= 12%) or active
+  // Contextual Boss Time bar: hidden during Chapter 0 opening
   const feverActive = state.fever.activeTimer > 0;
-  const showFever = feverActive || state.fever.gauge >= 12 || state.fever.comboCount >= 2;
+  const showFever = !(isEra1 && ch === 0) && (feverActive || state.fever.gauge >= 12 || state.fever.comboCount >= 2);
   hud.elFeverWrap.classList.toggle('hidden', !showFever);
   if (showFever) {
     hud.elFeverBar.style.width = `${Math.max(0, Math.min(100, state.fever.gauge))}%`;
@@ -163,10 +275,12 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
   const baseRaidActive = state.raiders.some((r) => r.campId === null) || state.raidBannerTimer > 0;
   hud.elRaidBanner.classList.toggle('hidden', !baseRaidActive);
 
-  const coldWarning = state.blizzardActiveTimer > 0 || state.player.warmth < 28;
+  const coldWarning = state.blizzardActiveTimer > 0 || state.player.warmth < 28 || (isEra1 && state.primitive.bonfireFuel < 20);
   hud.elColdBanner.classList.toggle('hidden', !coldWarning);
-  if (state.player.warmth < 25) {
-    hud.elColdBanner.textContent = '🥶 凍傷危険！シマの中へ戻れ！';
+  if (isEra1 && state.primitive.bonfireFuel < 20) {
+    hud.elColdBanner.textContent = '🔥 焚き火が消えそうだ！薪をくべろ！';
+  } else if (state.player.warmth < 25) {
+    hud.elColdBanner.textContent = '🥶 凍傷危険！焚き火のマスへ戻れ！';
   } else {
     hud.elColdBanner.textContent = '❄️ 寒波襲来中！';
   }
@@ -180,11 +294,13 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
 
   // Upgrade or Tech affordable badge
   const doc = computeDoctrineModifiers(state.empire);
-  const anyUpgradeAffordable = UPGRADES.some(
-    (u) =>
-      state.upgrades[u.key] < u.maxLevel &&
-      state.inventory.cash >= getUpgradeCost(u, state.upgrades[u.key])
-  );
+  const anyUpgradeAffordable =
+    !isEra1 &&
+    UPGRADES.some(
+      (u) =>
+        state.upgrades[u.key] < u.maxLevel &&
+        state.inventory.cash >= getUpgradeCost(u, state.upgrades[u.key])
+    );
   const anyTechAffordable = hasAffordableTech(state, doc.techCostMult);
   hud.elUpgradeBadge.classList.toggle('hidden', !(anyUpgradeAffordable || anyTechAffordable));
 

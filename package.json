@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest",
     "test:run": "vitest run src/",
-    "test:e2e": "vitest run tests/e2e/"
+    "test:e2e": "vitest run tests/e2e/",
+    "sim:balance": "npx --yes tsx scripts/sim_balance.ts"
   },
   "devDependencies": {
     "typescript": "~7.0.2",

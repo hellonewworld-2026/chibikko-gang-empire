@@ -17,8 +17,23 @@
       <header class="hud-top hud-top-minimal">
         <div class="hud-left-col">
           <div class="hud-resources hud-res-compact" aria-live="polite">
-            <div class="pill pill-sm pill-wood" id="pill-wood" title="廃材（背負い＋保管）">
+            <button type="button" class="pill pill-sm pill-wood" id="pill-wood" data-item="wood" title="木材・薪（タップで入手場所を表示）">
               <span>🪵</span><span id="val-wood">0</span><span class="pill-sub" id="val-carry">0/14</span>
+            </button>
+            <button type="button" class="pill pill-sm pill-stone hidden" id="pill-stone" data-item="stone" title="石材（タップで入手場所を表示）">
+              <span>🪨</span><span id="val-stone">0</span>
+            </button>
+            <button type="button" class="pill pill-sm pill-meat hidden" id="pill-meat" data-item="meat" title="生肉（タップで入手場所を表示）">
+              <span>🍖</span><span id="val-meat">0</span>
+            </button>
+            <button type="button" class="pill pill-sm pill-fur hidden" id="pill-fur" data-item="fur" title="毛皮（タップで入手場所を表示）">
+              <span>🦴</span><span id="val-fur">0</span>
+            </button>
+            <div class="pill pill-sm pill-fuel" id="pill-fuel" title="大焚き火の燃料（0%で暖房停止）">
+              <span>🔥</span><span id="val-fuel">28%</span>
+            </div>
+            <div class="pill pill-sm pill-pop hidden" id="pill-pop" title="救出した部族の仲間">
+              <span>👥</span><span id="val-pop">0</span>
             </div>
             <div class="pill pill-sm pill-scrap hidden" id="pill-scrap" title="鉄スクラップ">
               <span>🔩</span><span id="val-scrap">0</span>
@@ -26,7 +41,7 @@
             <div class="pill pill-sm pill-ice hidden" id="pill-ice" title="極寒クリスタル氷">
               <span>🧊</span><span id="val-ice">0</span>
             </div>
-            <div class="pill pill-sm pill-cash" id="pill-cash" title="キャッシュ">
+            <div class="pill pill-sm pill-cash hidden" id="pill-cash" title="交易貨（Era 2 解禁）">
               <span>💵</span><span id="val-cash">0</span>
             </div>
           </div>
@@ -38,16 +53,16 @@
               <div class="slim-track"><div class="vital-fill fill-hp" id="bar-hp" style="width:100%"></div></div>
             </div>
             <div class="slim-bar-wrap" title="体温（0%で凍傷ダメージ）">
-              <span class="slim-ico">🔥</span>
+              <span class="slim-ico">🌡️</span>
               <div class="slim-track"><div class="vital-fill fill-warmth" id="bar-warmth" style="width:100%"></div></div>
             </div>
           </div>
         </div>
 
         <div class="hud-actions">
-          <button id="btn-status" class="pill pill-sm pill-status-btn" type="button" title="帝国ステータス詳細を開閉">
-            <span id="val-era-mini">Era1</span>
-            <span id="val-daynight-mini">☀️</span>
+          <button id="btn-status" class="pill pill-sm pill-status-btn hidden" type="button" title="部族・帝国ステータス詳細を開閉">
+            <span id="val-era-mini">第0章</span>
+            <span id="val-daynight-mini">❄️</span>
             <span class="status-caret">▾</span>
           </button>
           <button id="btn-mute" class="icon-btn icon-btn-sm" type="button" aria-label="サウンド切替" title="サウンド切替">
@@ -61,22 +76,23 @@
 
       <!-- Collapsible Empire Status Popover (hidden by default to keep screen uncluttered) -->
       <aside class="status-popover hidden" id="status-popover">
-        <div class="status-row"><span>👑 ランク</span><strong id="val-rank">Era 1 貧乏人キッズ</strong></div>
+        <div class="status-row"><span>👑 ランク</span><strong id="val-rank">原始の族長見習い</strong></div>
         <div class="status-row"><span>🛠️ 道具</span><strong id="val-tool">🪨 Tier 1 原始</strong></div>
-        <div class="status-row"><span>🏛️ 帝国</span><strong id="val-empire">無所属ちびっこ組</strong></div>
-        <div class="status-row"><span>👥 部下</span><strong id="val-crew">0人</strong></div>
+        <div class="status-row"><span>🏛️ 帝国</span><strong id="val-empire">原始の焚き火部族</strong></div>
+        <div class="status-row"><span>👥 仲間</span><strong id="val-crew">0人</strong></div>
+        <div class="status-row"><span>🗺️ 開拓区画</span><strong id="val-sectors">0/8区画</strong></div>
+        <div class="status-row" id="row-era2-req"><span>🌅 次時代条件</span><strong id="val-era2-req">🔥1/5 👥0/8</strong></div>
         <div class="status-row"><span>☀️ 時間帯</span><strong id="val-daynight">☀️ 昼</strong></div>
-        <div class="status-row"><span>❤️ 体力 / 🔥 体温</span><strong><span id="val-hp">100/100</span> ・ <span id="val-warmth">100%</span></strong></div>
+        <div class="status-row"><span>❤️ 体力 / 🌡️ 体温</span><strong><span id="val-hp">100/100</span> ・ <span id="val-warmth">100%</span></strong></div>
       </aside>
 
       <!-- Slim Floating Mission & Critical Alert Strip -->
       <div class="banner-stack banner-stack-slim">
         <div class="mission-pill mission-pill-slim" id="mission-pill">
-          <span>🎯</span>
-          <span id="mission-text">木箱を叩いて廃材を集めよう！</span>
+          <span id="mission-text">🔥 焚き火を消すな！落ち枝を拾ってくべろ</span>
         </div>
         <div class="alert-pill alert-raid hidden" id="raid-banner">
-          ⚠️ ライバル団が襲来！
+          ⚠️ 隣の部族が襲来！
         </div>
         <div class="alert-pill alert-cold hidden" id="cold-banner">
           ❄️ 寒波・凍傷注意！
@@ -98,10 +114,10 @@
           <button id="btn-doctrine" class="upgrade-fab upgrade-fab-sm doctrine-fab hidden" type="button">
             <span>🏛️</span><span>方針</span><span class="fab-badge">!</span>
           </button>
-          <button id="btn-tech" class="upgrade-fab upgrade-fab-sm tech-fab" type="button">
+          <button id="btn-tech" class="upgrade-fab upgrade-fab-sm tech-fab hidden" type="button">
             <span>🔬</span><span>研究</span>
           </button>
-          <button id="btn-upgrades" class="upgrade-fab upgrade-fab-sm" type="button">
+          <button id="btn-upgrades" class="upgrade-fab upgrade-fab-sm hidden" type="button">
             <span>⚡</span><span>強化</span><span class="fab-badge hidden" id="upgrade-badge">!</span>
           </button>
         </div>

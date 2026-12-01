@@ -27,7 +27,16 @@ import {
 import { createInitialDayNightState } from './dayNight';
 import { computeDoctrineModifiers, resolveDominantPath } from './empire';
 import { createInitialFeverState, getFeverMultipliers } from './fever';
-import { createInitialGridState, type HeatSource, TILE_SIZE } from './grid';
+import { createInitialGridState, type HeatSource, TILE_SIZE, worldToTile } from './grid';
+import {
+  BONFIRE_HEAT_TILES,
+  checkEra2Requirements,
+  createInitialPrimitiveState,
+  getBonfireHeatIntensity,
+  getBonfireUpgradeCost,
+  getRescuedPopulation,
+  type FrozenSurvivorState,
+} from './primitive';
 import { getTotalItemCount } from './stack';
 import { getEffectiveMaxHp, getEffectiveWarmRadius } from './survival';
 import { computeTechBonuses } from './tech';
@@ -94,10 +103,13 @@ function createInitialFacilities(stage: StageDef): Record<FacilityId, FacilitySt
       cycleTimer: 0,
       turretCooldown: 0,
       turretAngle: 0,
-      cashPileX: def.x + 56,
-      cashPileY: def.y + 38,
+      cashPileX: def.x + 52,
+      cashPileY: def.y + 32,
       pendingCash: 0,
       pendingWood: 0,
+      pendingStone: 0,
+      pendingMeat: 0,
+      pendingFur: 0,
       flashTimer: 0,
     };
   }
@@ -129,6 +141,37 @@ function createSnowflakes(stage: StageDef): Snowflake[] {
     });
   }
   return list;
+}
+
+export function spawnRescuedSurvivorWorker(state: GameState, surv: FrozenSurvivorState): void {
+  const workerId = `rescued_${surv.id}`;
+  if (state.henchmen.some((h) => h.id === workerId)) return;
+  const tech = computeTechBonuses(state.unlockedTechIds);
+  const allyDef = ALLIES[surv.allyId];
+  state.henchmen.push({
+    id: workerId,
+    allyId: surv.allyId,
+    name: surv.name,
+    role: 'hauler',
+    x: surv.x,
+    y: surv.y,
+    homeX: state.stage.hqX,
+    homeY: state.stage.hqY + 64,
+    vx: 0,
+    vy: 0,
+    facing: 1,
+    facingVisual: 1,
+    moveAngle: Math.PI / 2,
+    walkPhase: Math.random() * 6,
+    swingAnim: 0,
+    capColor: surv.capColor,
+    carriedStack: [],
+    maxCarry: (allyDef?.baseCarry ?? 5) + tech.crewCarryBonus,
+    actionCooldown: 0,
+    state: 'idle',
+    targetNodeId: null,
+    targetRaiderId: null,
+  });
 }
 
 export function spawnHenchmanForFacility(state: GameState, facilityId: FacilityId): void {
@@ -231,9 +274,12 @@ export function spawnEnemiesForCamp(state: GameState, campState: RivalCampState)
 
 export function createInitialState(stage: StageDef = STAGE_1_SNOWLOT): GameState {
   const boss1 = getBossStageDef(1);
+  const grid = createInitialGridState(stage.worldWidth, stage.worldHeight, stage.hqX, stage.hqY);
   const state: GameState = {
     stage,
-    grid: createInitialGridState(stage.worldWidth, stage.worldHeight, stage.hqX, stage.hqY),
+    grid,
+    primitive: createInitialPrimitiveState(grid.origin),
+    resourceGuideItemId: null,
     time: 0,
     inventory: createEmptyInventory(),
     totalCashEarned: 0,
@@ -368,6 +414,25 @@ export function hydrateStateFromSave(
       state.grid.sectorPaid[secId] = { ...paid };
     }
   }
+  if (save.primitive) {
+    const sp = save.primitive;
+    state.primitive.chapter = sp.chapter;
+    state.primitive.bonfireLevel = sp.bonfireLevel;
+    state.primitive.bonfireFuel = sp.bonfireFuel;
+    state.primitive.bonfirePaid = { ...sp.bonfirePaid };
+    state.primitive.openingWoodStoked = sp.openingWoodStoked;
+    state.primitive.raidsRepelled = sp.raidsRepelled;
+    state.primitive.coldSnapSurvived = sp.coldSnapSurvived;
+    state.primitive.chieftainDefeated = sp.chieftainDefeated;
+    const rescuedSet = new Set(sp.rescuedSurvivorIds);
+    for (const surv of state.primitive.survivors) {
+      if (rescuedSet.has(surv.id)) {
+        surv.rescued = true;
+        surv.thawProgress = 1;
+        spawnRescuedSurvivorWorker(state, surv);
+      }
+    }
+  }
 
   for (const def of stage.facilities) {
     const saved = save.facilities[def.id];
@@ -426,6 +491,17 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
       ? { unlockedSectorIds: [...state.grid.unlockedSectorIds] }
       : {}),
     ...(Object.keys(sectorPaid).length > 0 ? { sectorPaid } : {}),
+    primitive: {
+      chapter: state.primitive.chapter,
+      bonfireLevel: state.primitive.bonfireLevel,
+      bonfireFuel: state.primitive.bonfireFuel,
+      bonfirePaid: { ...state.primitive.bonfirePaid },
+      openingWoodStoked: state.primitive.openingWoodStoked,
+      raidsRepelled: state.primitive.raidsRepelled,
+      coldSnapSurvived: state.primitive.coldSnapSurvived,
+      chieftainDefeated: state.primitive.chieftainDefeated,
+      rescuedSurvivorIds: state.primitive.survivors.filter((s) => s.rescued).map((s) => s.id),
+    },
     empire: {
       scores: { ...state.empire.scores },
       chosenPerks: state.empire.chosenPerks.map((p) => ({ ...p })),
@@ -441,16 +517,35 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
 }
 
 export function getActiveHeatSources(state: Readonly<GameState>): HeatSource[] {
-  const warmR = getEffectiveWarmRadius(state);
-  const baseRadiusTiles = Math.max(2.6, warmR / TILE_SIZE);
-  return [
+  const eraRadiusTiles = getEffectiveWarmRadius(state) / TILE_SIZE;
+  const bonfireTiles =
+    state.hqLevel === 1
+      ? BONFIRE_HEAT_TILES[state.primitive.bonfireLevel]
+      : Math.max(BONFIRE_HEAT_TILES[state.primitive.bonfireLevel], eraRadiusTiles);
+  const intensity = state.hqLevel === 1 ? getBonfireHeatIntensity(state.primitive) : 1;
+
+  const sources: HeatSource[] = [
     {
       tx: state.grid.origin.hqTileX,
       ty: state.grid.origin.hqTileY,
-      radiusTiles: baseRadiusTiles,
-      intensity: 1,
+      radiusTiles: bonfireTiles,
+      intensity,
     },
   ];
+
+  // Built secondary heat sources (e.g. Cooking Hearth)
+  for (const def of state.stage.facilities) {
+    if (!def.heatRadiusTiles || !state.facilities[def.id]?.built) continue;
+    const t = worldToTile(state.grid.origin, def.x, def.y);
+    sources.push({
+      tx: t.tx,
+      ty: t.ty,
+      radiusTiles: def.heatRadiusTiles,
+      intensity: Math.max(0.5, intensity),
+    });
+  }
+
+  return sources;
 }
 
 export function getPlayerToolTier(state: Readonly<GameState>): ToolTier {
@@ -545,7 +640,7 @@ export function getWarmRadius(state: Readonly<GameState>): number {
 export function isHqUpgradeReadyToShow(state: Readonly<GameState>): boolean {
   if (state.hqLevel >= state.stage.hqEras.length) return false;
   if (state.hqLevel === 1) {
-    return Boolean(state.facilities.lemonade_stand?.built);
+    return checkEra2Requirements(state).allMet;
   }
   return true;
 }
@@ -575,7 +670,7 @@ export function isCostSatisfied(
   return true;
 }
 
-function findNearestHarvestableNode(
+export function findNearestHarvestableNode(
   state: Readonly<GameState>,
   preferredItem?: ItemId
 ): ResourceNodeState | null {
@@ -596,6 +691,20 @@ function findNearestHarvestableNode(
 }
 
 export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
+  // 0. Player explicitly tapped a resource pill to locate its source
+  if (state.resourceGuideItemId && state.resourceGuideItemId !== 'cash') {
+    const guidedNode = findNearestHarvestableNode(state, state.resourceGuideItemId);
+    const def = getItemDef(state.resourceGuideItemId);
+    if (guidedNode) {
+      return {
+        label: `${def.icon} ${def.name}の場所：${def.sourceHint}`,
+        targetX: guidedNode.x,
+        targetY: guidedNode.y,
+        kind: 'wood',
+      };
+    }
+  }
+
   // 1. Active base raid (non-camp raiders)
   const baseRaiders = state.raiders.filter((r) => r.campId === null);
   if (baseRaiders.length > 0) {
@@ -609,41 +718,136 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
       }
     }
     return {
-      label: 'ライバル団の襲撃を撃退しろ！',
+      label: '⚠️ 隣の部族の襲撃を撃退しろ！',
       targetX: best.x,
       targetY: best.y,
       kind: 'raider',
     };
   }
 
-  // 2. Step 1 tutorial: lemonade stand first
-  const lemonade = state.stage.facilities.find((f) => f.id === 'lemonade_stand');
-  if (lemonade && !state.facilities.lemonade_stand.built) {
-    const rem = getRemainingCost(lemonade.cost, state.facilities.lemonade_stand.paid);
-    const needW = rem.wood ?? 0;
-    const haveW = getTotalItemCount(state.inventory, state.player.carriedStack, 'wood');
-    if (haveW >= needW) {
-      return {
-        label: `レモネード屋台を建てよう！(🪵${needW})`,
-        targetX: lemonade.padX,
-        targetY: lemonade.padY,
-        kind: 'build',
-      };
+  // 2. Era 1 — Whiteout-Survival-style Opening & Primitive Chapter Objectives
+  if (state.hqLevel === 1) {
+    const prim = state.primitive;
+    const haveWood = getTotalItemCount(state.inventory, state.player.carriedStack, 'wood');
+    const rescued = getRescuedPopulation(prim);
+
+    // Emergency: Bonfire almost out!
+    if (prim.bonfireFuel < 22) {
+      if (haveWood >= 1) {
+        return {
+          label: '🔥 焚き火を消すな！中央の焚き火に薪をくべろ！',
+          targetX: state.stage.hqX,
+          targetY: state.stage.hqY + 52,
+          kind: 'hq',
+        };
+      }
+      const branch = findNearestHarvestableNode(state, 'wood');
+      if (branch) {
+        return {
+          label: '🔥 焚き火を消すな！落ち枝を拾ってくべろ',
+          targetX: branch.x,
+          targetY: branch.y,
+          kind: 'wood',
+        };
+      }
     }
-    const node = findNearestHarvestableNode(state, 'wood');
-    if (node) {
-      return {
-        label: `木箱を叩いて廃材を集めよう (${haveW}/${needW})`,
-        targetX: node.x,
-        targetY: node.y,
-        kind: 'wood',
-      };
+
+    // Chapter 0 Step 1: Stoke bonfire 3 times
+    if (prim.chapter === 0 && prim.openingWoodStoked < 3) {
+      if (haveWood >= 1) {
+        return {
+          label: `🔥 焚き火を消すな！薪をくべよう (${prim.openingWoodStoked}/3)`,
+          targetX: state.stage.hqX,
+          targetY: state.stage.hqY + 52,
+          kind: 'hq',
+        };
+      }
+      const branch = findNearestHarvestableNode(state, 'wood');
+      if (branch) {
+        return {
+          label: `🔥 焚き火を消すな！落ち枝を拾おう (${prim.openingWoodStoked}/3)`,
+          targetX: branch.x,
+          targetY: branch.y,
+          kind: 'wood',
+        };
+      }
+    }
+
+    // Chapter 0 Step 2: Rescue 2 frozen survivors
+    if (prim.chapter === 0 && rescued < 2) {
+      const frozen = prim.survivors.find((s) => !s.rescued && s.minChapter === 0);
+      if (frozen) {
+        return {
+          label: `🧊 凍えた仲間「${frozen.name}」に近づいて解凍救出 (${rescued}/2)`,
+          targetX: frozen.x,
+          targetY: frozen.y,
+          kind: 'build',
+        };
+      }
+    }
+
+    // Chapter 0 Step 3: Build first Straw Tent
+    const tent1 = state.stage.facilities.find((f) => f.id === 'straw_tent_1');
+    if (tent1 && !state.facilities.straw_tent_1.built) {
+      const rem = getRemainingCost(tent1.cost, state.facilities.straw_tent_1.paid);
+      const needW = rem.wood ?? 0;
+      if (haveWood >= needW) {
+        return {
+          label: `⛺ 最初のわらテントを建てよう！(🪵${needW})`,
+          targetX: tent1.padX,
+          targetY: tent1.padY,
+          kind: 'build',
+        };
+      }
+      const branch = findNearestHarvestableNode(state, 'wood');
+      if (branch) {
+        return {
+          label: `🪵 わらテント用の枝を集めよう (${haveWood}/${needW})`,
+          targetX: branch.x,
+          targetY: branch.y,
+          kind: 'wood',
+        };
+      }
+    }
+
+    // Chapter 1-4: Bonfire upgrade when ready
+    const bonfireCost = getBonfireUpgradeCost(prim.bonfireLevel);
+    if (prim.chapter >= 1 && bonfireCost) {
+      const rem = getRemainingCost(bonfireCost, prim.bonfirePaid);
+      const canContribute = Object.entries(rem).some(([k, need]) => {
+        if (typeof need !== 'number' || need <= 0) return false;
+        return getTotalItemCount(state.inventory, state.player.carriedStack, k as ItemId) >= Math.min(need, 4);
+      });
+      if (canContribute && prim.bonfireLevel < prim.chapter + 2) {
+        return {
+          label: `🔥 大焚き火を Lv.${prim.bonfireLevel + 1} へ強化しよう`,
+          targetX: state.stage.hqPadX,
+          targetY: state.stage.hqPadY,
+          kind: 'hq',
+        };
+      }
+    }
+
+    // Chapter 4: Rival Chieftain check
+    if (prim.chapter >= 4 && !prim.chieftainDefeated) {
+      const bossCamp = state.rivalCamps.find((c) => c.id === 'camp_z4_north_boss');
+      if (bossCamp) {
+        return {
+          label: '⚔️ 最北端の族長を倒して次の時代を切り開け！',
+          targetX: bossCamp.x,
+          targetY: bossCamp.y,
+          kind: 'raider',
+        };
+      }
     }
   }
 
   // 3. Unlocked unbuilt facility that can be contributed to
   const unlockedUnbuilt = state.stage.facilities.filter(
-    (f) => f.unlockHqLevel <= state.hqLevel && !state.facilities[f.id].built
+    (f) =>
+      f.unlockHqLevel <= state.hqLevel &&
+      (state.hqLevel > 1 || (f.minChapter ?? 0) <= state.primitive.chapter) &&
+      !state.facilities[f.id].built
   );
 
   for (const f of unlockedUnbuilt) {
@@ -662,7 +866,7 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
     }
   }
 
-  // 4. HQ Era Upgrade
+  // 4. HQ Era Upgrade (gated by 5-condition Era 2 check in Era 1!)
   if (isHqUpgradeReadyToShow(state)) {
     const hqDef = getStage1HqDef(state.hqLevel);
     const rem = getRemainingCost(hqDef.upgradeCost, state.hqPaid);
@@ -672,7 +876,7 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
       const have = getTotalItemCount(state.inventory, state.player.carriedStack, k as ItemId);
       if (have >= Math.min(need, k === 'cash' ? 20 : 5)) {
         return {
-          label: `時代進化 → Era ${nextDef.level} ${nextDef.eraName}`,
+          label: `👑 時代の夜明け → Era ${nextDef.level} ${nextDef.eraName}`,
           targetX: state.stage.hqPadX,
           targetY: state.stage.hqPadY,
           kind: 'hq',
@@ -681,14 +885,14 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
     }
   }
 
-  // 5. Pending cash pile
+  // 5. Pending cash pile (Era 2+)
   const bigCashFacility = state.stage.facilities.find(
     (f) => state.facilities[f.id].built && state.facilities[f.id].pendingCash >= 12
   );
   if (bigCashFacility) {
     const fs = state.facilities[bigCashFacility.id];
     return {
-      label: `店のキャッシュを回収しよう (💵+${Math.floor(fs.pendingCash)})`,
+      label: `交易貨を回収しよう (💵+${Math.floor(fs.pendingCash)})`,
       targetX: fs.cashPileX,
       targetY: fs.cashPileY,
       kind: 'cash',
@@ -701,7 +905,7 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
   if (clearableObs && unlockedUnbuilt.length === 0 && state.hqLevel < 6) {
     const prof = state.stage.obstacleProfiles[clearableObs.kind];
     return {
-      label: `${prof.name}を開拓してシマを広げよう！`,
+      label: `${prof.name}を開拓して縄張りを広げよう！`,
       targetX: clearableObs.x,
       targetY: clearableObs.y,
       kind: 'obstacle',

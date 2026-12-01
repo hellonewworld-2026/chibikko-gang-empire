@@ -34,7 +34,12 @@ const loadedSave = loadSaveFromStorage();
 let state: GameState = loadedSave ? hydrateStateFromSave(loadedSave) : createInitialState();
 let started = false;
 
-const hud = queryHudElements();
+const hud = queryHudElements({
+  onSelectResourceGuide: (itemId) => {
+    state.resourceGuideItemId = state.resourceGuideItemId === itemId ? null : itemId;
+    syncHud(hud, state);
+  },
+});
 const renderer = new GameRenderer();
 
 function persistState(): void {
