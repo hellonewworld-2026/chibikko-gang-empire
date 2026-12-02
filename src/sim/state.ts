@@ -352,11 +352,13 @@ export function createInitialState(stage: StageDef = STAGE_1_SNOWLOT): GameState
     customers: [],
     henchmen: [],
     raiders: [],
+    wildlife: [],
     snowflakes: createSnowflakes(stage),
 
     raidTimer: 58,
     raidWave: 0,
     raidBannerTimer: 0,
+    wildlifeSpawnTimer: 1.8,
     blizzardTimer: 65,
     blizzardActiveTimer: 0,
     goldenCrateTimer: stage.goldenBonus.firstSpawnSec,

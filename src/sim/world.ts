@@ -1,11 +1,12 @@
 import {
   ALLIES,
   ENEMIES,
+  getEnemyDisplayName,
   MOB_ARCHETYPES,
   MOBS,
   type EnemyArchetype,
 } from '../data/characters';
-import { getItemDef, type CarryItemId, type ItemCostMap, type ItemId } from '../data/items';
+import { getItemDef, ITEM_IDS, type CarryItemId, type ItemCostMap, type ItemId } from '../data/items';
 import { getStage1FacilityDef, getStage1HqDef } from '../data/stages/stage1_snowlot';
 import type { FacilityDef } from '../data/stages/types';
 import { formatToolLockedMessage } from '../data/tools';
@@ -75,7 +76,9 @@ import type {
   ResourceNodeState,
   SimCallbacks,
   SimMoveInput,
+  WildAnimal,
 } from './types';
+import { damageWildAnimal, updateWildlife } from './wildlife';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -134,6 +137,7 @@ export function updateSimulation(
     raiderPrev,
     clampedDt
   );
+  updateWildlife(state, clampedDt, cb);
   updateProjectiles(state, clampedDt, cb);
   updatePickups(state, clampedDt, cb);
   updateFlyingItems(state, clampedDt);
@@ -353,8 +357,7 @@ function payTowardsPad(
   cb?: SimCallbacks
 ): boolean {
   const rem = getRemainingCost(cost, paid);
-  const order: ItemId[] = ['wood', 'scrap', 'ice', 'cash'];
-  for (const itemId of order) {
+  for (const itemId of ITEM_IDS) {
     const need = rem[itemId] ?? 0;
     if (need <= 0) continue;
     const have = getTotalItemCount(state.inventory, state.player.carriedStack, itemId);
@@ -458,7 +461,8 @@ function updatePlayer(
   const distHqPad = Math.hypot(p.x - stage.hqPadX, p.y - stage.hqPadY);
   if (p.carriedStack.length > 0 && dHq < 112 && distHqPad > stage.hqPadRadius && p.payCooldown <= 0) {
     const moved = stashAllCarried(p.carriedStack, state.inventory);
-    const totalMoved = moved.wood + moved.scrap + moved.ice;
+    const totalMoved =
+      moved.wood + moved.stone + moved.meat + moved.fur + moved.scrap + moved.ice;
     if (totalMoved > 0) {
       const doc = computeDoctrineModifiers(state.empire);
       if (moved.ice > 0 && doc.surplusSellMult > 1) {
@@ -473,30 +477,71 @@ function updatePlayer(
           spawnFloatingText(state, stage.hqX, stage.hqY - 76, `💰 氷換金 +💵${bonusCash}`, '#4ade80', 1.05);
         }
       }
-      spawnFlyingItem(state, 'wood', p.x, p.y - 25, stage.hqX, stage.hqY - 12, 0.3);
-      spawnFloatingText(state, stage.hqX, stage.hqY - 56, `📦 資材×${totalMoved} アジト保管！`, '#fde68a', 0.95);
+      const visualItem: CarryItemId =
+        moved.meat > 0
+          ? 'meat'
+          : moved.fur > 0
+          ? 'fur'
+          : moved.stone > 0
+          ? 'stone'
+          : moved.scrap > 0
+          ? 'scrap'
+          : moved.ice > 0
+          ? 'ice'
+          : 'wood';
+      spawnFlyingItem(state, visualItem, p.x, p.y - 25, stage.hqX, stage.hqY - 12, 0.3);
+      spawnFloatingText(
+        state,
+        stage.hqX,
+        stage.hqY - 56,
+        state.hqLevel === 1
+          ? `📦 素材×${totalMoved} 焚き火へ保管！`
+          : `📦 資材×${totalMoved} アジト保管！`,
+        '#fde68a',
+        0.95
+      );
     }
   }
 
-  // 1. Auto-attack nearby raiders
-  if (p.attackCooldown <= 0 && state.raiders.length > 0) {
-    let closest: Raider | null = null;
+  // 1. Auto-attack nearby raiders OR wild animals (hunting for meat & fur!)
+  if (p.attackCooldown <= 0) {
+    let closestRaider: Raider | null = null;
     let bestD = 78;
     for (const r of state.raiders) {
       const d = Math.hypot(r.x - p.x, r.y - p.y);
       if (d < bestD) {
         bestD = d;
-        closest = r;
+        closestRaider = r;
       }
     }
-    if (closest) {
+    if (closestRaider) {
       const fever = getFeverMultipliers(state.fever);
       p.attackCooldown = getBasePlayerAttackCooldown(state.upgrades.power) / (fever.active ? 1.25 : 1);
       p.swingAnim = 1;
-      p.facing = closest.x >= p.x ? 1 : -1;
-      damageRaider(state, closest, getPlayerAttackDamage(state), p.x, p.y, cb);
+      p.facing = closestRaider.x >= p.x ? 1 : -1;
+      damageRaider(state, closestRaider, getPlayerAttackDamage(state), p.x, p.y, cb);
       cb?.onSfx?.('bonk');
       state.screenShake = Math.max(state.screenShake, 3.5);
+    } else if (state.wildlife.length > 0) {
+      let closestAnimal: WildAnimal | null = null;
+      let bestAnimalD = 82;
+      for (const a of state.wildlife) {
+        if (!isWorldPosRevealed(state, a.x, a.y)) continue;
+        const d = Math.hypot(a.x - p.x, a.y - p.y);
+        if (d < bestAnimalD) {
+          bestAnimalD = d;
+          closestAnimal = a;
+        }
+      }
+      if (closestAnimal) {
+        const fever = getFeverMultipliers(state.fever);
+        p.attackCooldown = getBasePlayerAttackCooldown(state.upgrades.power) / (fever.active ? 1.25 : 1);
+        p.swingAnim = 1;
+        p.facing = closestAnimal.x >= p.x ? 1 : -1;
+        damageWildAnimal(state, closestAnimal, getPlayerAttackDamage(state), p.x, p.y, cb);
+        cb?.onSfx?.('bonk');
+        state.screenShake = Math.max(state.screenShake, 2.8);
+      }
     }
   }
 
@@ -573,6 +618,16 @@ function updatePlayer(
           p.swingAnim = 1;
           p.facing = nearest.x >= p.x ? 1 : -1;
           hitResourceNode(state, nearest, getHarvestPower(state), true, cb);
+        } else if (p.lockedNoticeCooldown <= 0) {
+          p.lockedNoticeCooldown = 2.6;
+          spawnFloatingText(
+            state,
+            p.x,
+            p.y - 54,
+            '🎒 手持ち満タン！焚き火へ運ぶと自動保管',
+            '#fde047',
+            0.96
+          );
         }
       }
     }
@@ -1148,9 +1203,12 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
       const d = Math.hypot(dx, dy);
       if (d < 78) {
         const moved = stashAllCarried(h.carriedStack, state.inventory);
-        const total = moved.wood + moved.scrap + moved.ice;
+        const total =
+          moved.wood + moved.stone + moved.meat + moved.fur + moved.scrap + moved.ice;
         if (total > 0) {
-          spawnFlyingItem(state, 'wood', h.x, h.y - 20, stage.hqX, stage.hqY - 12, 0.25);
+          const vis: CarryItemId =
+            moved.stone > 0 ? 'stone' : moved.meat > 0 ? 'meat' : moved.fur > 0 ? 'fur' : 'wood';
+          spawnFlyingItem(state, vis, h.x, h.y - 20, stage.hqX, stage.hqY - 12, 0.25);
           spawnFloatingText(state, stage.hqX, stage.hqY - 46, `📦 ${h.name} +${total}`, '#fde68a', 0.85);
         }
         h.state = 'idle';
@@ -1198,15 +1256,28 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
       continue;
     }
 
-    // Harvest nearest eligible resource node within safe zone
+    // Harvest nearest eligible revealed resource node within safe zone
     let targetNode = h.targetNodeId
-      ? state.nodes.find((n) => n.id === h.targetNodeId && n.respawnTimer <= 0 && n.requiredTier <= playerTier) ?? null
+      ? state.nodes.find(
+          (n) =>
+            n.id === h.targetNodeId &&
+            n.respawnTimer <= 0 &&
+            n.requiredTier <= playerTier &&
+            isWorldPosRevealed(state, n.x, n.y)
+        ) ?? null
       : null;
 
     if (!targetNode) {
       let bestD = Infinity;
       for (const n of state.nodes) {
-        if (n.respawnTimer > 0 || n.kind === 'golden_bonus' || n.requiredTier > playerTier) continue;
+        if (
+          n.respawnTimer > 0 ||
+          n.kind === 'golden_bonus' ||
+          n.requiredTier > playerTier ||
+          !isWorldPosRevealed(state, n.x, n.y)
+        ) {
+          continue;
+        }
         const d = Math.hypot(n.x - h.x, n.y - h.y);
         if (d < bestD) {
           bestD = d;
@@ -1276,11 +1347,18 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
         camp.cleared = true;
         camp.respawnTimer = campDef.respawnSec;
         const doc = computeDoctrineModifiers(state.empire);
-        const bonusCash = Math.round(campDef.clearBonusCash * doc.enemyDropMult);
-        state.inventory.cash += bonusCash;
-        state.totalCashEarned += bonusCash;
+        const isEra1 = state.hqLevel === 1;
+        if (!isEra1) {
+          const bonusCash = Math.round(campDef.clearBonusCash * doc.enemyDropMult);
+          state.inventory.cash += bonusCash;
+          state.totalCashEarned += bonusCash;
+        }
         addEmpireScore(state.empire, 'combat', 22);
-        for (const [k, amt] of Object.entries(campDef.clearBonusItems)) {
+        const bonusMap =
+          isEra1 && campDef.primitiveClearBonusItems
+            ? campDef.primitiveClearBonusItems
+            : campDef.clearBonusItems;
+        for (const [k, amt] of Object.entries(bonusMap)) {
           if (typeof amt === 'number' && amt > 0) {
             state.inventory[k as CarryItemId] += amt;
           }
@@ -1288,6 +1366,7 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
         if (camp.id === 'camp_z4_north_boss') {
           state.primitive.chieftainDefeated = true;
         }
+        const campLabel = isEra1 ? (campDef.primitiveName ?? campDef.name) : campDef.name;
         cb?.onSfx?.('buildComplete');
         spawnCelebrationConfetti(state, camp.x, camp.y, 28);
         spawnFloatingText(
@@ -1295,8 +1374,8 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
           camp.x,
           camp.y - 54,
           camp.id === 'camp_z4_north_boss'
-            ? '👑 北の族長を撃破！時代の夜明けが近い！'
-            : `⚔️ ${campDef.name} 制圧！`,
+            ? '👑 北のマンモス族長を撃破！時代の夜明けが近い！'
+            : `⚔️ ${campLabel} 制圧！`,
           '#fde047',
           1.25
         );
@@ -1328,7 +1407,7 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
         const arch: EnemyArchetype =
           state.hqLevel >= 5 && i === 0
             ? 'rival_boss'
-            : state.hqLevel >= 4 && i === 0
+            : (state.hqLevel >= 4 || (state.hqLevel === 1 && state.primitive.chapter >= 4)) && i === 0
             ? 'elite_thug'
             : i % 2 === 0
             ? 'punk_boy'
@@ -1336,7 +1415,14 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
         const waveScale = 0.85 + state.raidWave * 0.08;
         state.raiders.push(createRaiderEntity(state, arch, rx, ry, null, waveScale));
       }
-      spawnFloatingText(state, state.player.x, state.player.y - 68, '⚠️ ライバル団がシマに襲来！', '#f87171', 1.2);
+      spawnFloatingText(
+        state,
+        state.player.x,
+        state.player.y - 68,
+        state.hqLevel === 1 ? '⚠️ 隣の蛮族が襲来！' : '⚠️ ライバル団がシマに襲来！',
+        '#f87171',
+        1.2
+      );
     }
   }
 
@@ -1481,42 +1567,78 @@ function damageRaider(
     if (idx >= 0) state.raiders.splice(idx, 1);
     const def = ENEMIES[raider.archetype];
     const doc = computeDoctrineModifiers(state.empire);
-    const reward = Math.round((def.bountyCash + raider.stolenCash) * doc.enemyDropMult);
+    const isEra1 = state.hqLevel === 1;
+    const enemyName = getEnemyDisplayName(raider.archetype, state.hqLevel);
 
     addEmpireScore(state.empire, 'combat', raider.isBoss ? 16 : 6);
     triggerFeverGain(state, raider.isBoss ? 24 : 11, cb);
 
-    state.pickups.push({
-      id: state.nextEntityId++,
-      type: 'cash',
-      x: raider.x,
-      y: raider.y,
-      vx: (Math.random() - 0.5) * 90,
-      vy: (Math.random() - 0.5) * 90,
-      amount: reward,
-      life: 24,
-    });
-    const dropAmt = Math.max(1, Math.round(def.dropAmount * (doc.enemyDropMult > 1.5 ? 1.5 : 1)));
-    state.pickups.push({
-      id: state.nextEntityId++,
-      type: def.dropItem,
-      x: raider.x + 14,
-      y: raider.y - 8,
-      vx: (Math.random() - 0.5) * 80,
-      vy: (Math.random() - 0.5) * 80,
-      amount: dropAmt,
-      life: 24,
-    });
-
-    spawnCelebrationConfetti(state, raider.x, raider.y, raider.isBoss ? 28 : 14);
-    spawnFloatingText(
-      state,
-      raider.x,
-      raider.y - 46,
-      raider.isBoss ? `💥 ${def.name} 撃破！ +💵${reward}` : `💥 撃退！ +💵${reward}`,
-      '#4ade80',
-      raider.isBoss ? 1.3 : 1.1
-    );
+    if (isEra1) {
+      const dropItem = def.primitiveDropItem;
+      const dropAmt = Math.max(1, Math.round(def.primitiveDropAmount * (doc.enemyDropMult > 1.5 ? 1.5 : 1)));
+      state.pickups.push({
+        id: state.nextEntityId++,
+        type: dropItem,
+        x: raider.x + 10,
+        y: raider.y - 6,
+        vx: (Math.random() - 0.5) * 80,
+        vy: (Math.random() - 0.5) * 80,
+        amount: dropAmt,
+        life: 24,
+      });
+      const meatBonus = raider.isBoss ? 8 : 2;
+      state.pickups.push({
+        id: state.nextEntityId++,
+        type: 'meat',
+        x: raider.x - 10,
+        y: raider.y + 4,
+        vx: (Math.random() - 0.5) * 80,
+        vy: (Math.random() - 0.5) * 80,
+        amount: meatBonus,
+        life: 24,
+      });
+      spawnCelebrationConfetti(state, raider.x, raider.y, raider.isBoss ? 28 : 14);
+      spawnFloatingText(
+        state,
+        raider.x,
+        raider.y - 46,
+        `💥 ${enemyName} 撃破！ ${getItemDef(dropItem).icon}+${dropAmt} 🍖+${meatBonus}`,
+        '#4ade80',
+        raider.isBoss ? 1.3 : 1.1
+      );
+    } else {
+      const reward = Math.round((def.bountyCash + raider.stolenCash) * doc.enemyDropMult);
+      state.pickups.push({
+        id: state.nextEntityId++,
+        type: 'cash',
+        x: raider.x,
+        y: raider.y,
+        vx: (Math.random() - 0.5) * 90,
+        vy: (Math.random() - 0.5) * 90,
+        amount: reward,
+        life: 24,
+      });
+      const dropAmt = Math.max(1, Math.round(def.dropAmount * (doc.enemyDropMult > 1.5 ? 1.5 : 1)));
+      state.pickups.push({
+        id: state.nextEntityId++,
+        type: def.dropItem,
+        x: raider.x + 14,
+        y: raider.y - 8,
+        vx: (Math.random() - 0.5) * 80,
+        vy: (Math.random() - 0.5) * 80,
+        amount: dropAmt,
+        life: 24,
+      });
+      spawnCelebrationConfetti(state, raider.x, raider.y, raider.isBoss ? 28 : 14);
+      spawnFloatingText(
+        state,
+        raider.x,
+        raider.y - 46,
+        raider.isBoss ? `💥 ${enemyName} 撃破！ +💵${reward}` : `💥 撃退！ +💵${reward}`,
+        '#4ade80',
+        raider.isBoss ? 1.3 : 1.1
+      );
+    }
   }
 }
 

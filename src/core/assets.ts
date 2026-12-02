@@ -73,7 +73,7 @@ export const ESSENTIAL_ERA1_SPRITE_IDS: readonly string[] = [
   'item_wood',
 ];
 
-const SECONDARY_ERA1_PREFIXES = ['ally_', 'enemy_', 'facility_', 'node_', 'obstacle_', 'env_', 'item_'] as const;
+const SECONDARY_ERA1_PREFIXES = ['ally_', 'enemy_', 'animal_', 'facility_', 'node_', 'obstacle_', 'env_', 'item_'] as const;
 
 const MAX_IMAGE_RETRIES = 3;
 const RETRY_DELAYS_MS = [350, 1100, 2400] as const;

@@ -817,6 +817,7 @@ export const STAGE1_RIVAL_CAMPS: readonly RivalCampDef[] = [
   {
     id: 'camp_z2_west',
     name: '西路地裏チンピラ溜まり場',
+    primitiveName: '西の雪原・石槍の蛮族小屋',
     zone: 2,
     x: 540,
     y: 430,
@@ -830,10 +831,12 @@ export const STAGE1_RIVAL_CAMPS: readonly RivalCampDef[] = [
     ],
     clearBonusCash: 45,
     clearBonusItems: { wood: 4, scrap: 3 },
+    primitiveClearBonusItems: { wood: 10, meat: 4, fur: 3 },
   },
   {
     id: 'camp_z2_east',
     name: '東裏通りスケバン縄張り',
+    primitiveName: '東の雪原・獣皮狩人族の拠点',
     zone: 2,
     x: 1475,
     y: 425,
@@ -847,10 +850,12 @@ export const STAGE1_RIVAL_CAMPS: readonly RivalCampDef[] = [
     ],
     clearBonusCash: 50,
     clearBonusItems: { wood: 4, scrap: 4 },
+    primitiveClearBonusItems: { wood: 8, stone: 6, fur: 4 },
   },
   {
     id: 'camp_z3_west',
     name: '西外周・武装精鋭キャンプ',
+    primitiveName: '西外周・骨兜の蛮族砦',
     zone: 3,
     x: 330,
     y: 825,
@@ -864,10 +869,12 @@ export const STAGE1_RIVAL_CAMPS: readonly RivalCampDef[] = [
     ],
     clearBonusCash: 95,
     clearBonusItems: { scrap: 6, ice: 3 },
+    primitiveClearBonusItems: { stone: 12, meat: 8, fur: 6 },
   },
   {
     id: 'camp_z3_east',
     name: '東外周・武装精鋭キャンプ',
+    primitiveName: '東外周・牙の蛮族砦',
     zone: 3,
     x: 1670,
     y: 835,
@@ -881,10 +888,12 @@ export const STAGE1_RIVAL_CAMPS: readonly RivalCampDef[] = [
     ],
     clearBonusCash: 95,
     clearBonusItems: { scrap: 6, ice: 3 },
+    primitiveClearBonusItems: { stone: 12, meat: 8, fur: 6 },
   },
   {
     id: 'camp_z4_north_boss',
     name: '北東極寒・ライバル組長の本陣',
+    primitiveName: '北東極寒・マンモス族長の本陣',
     zone: 4,
     x: 1715,
     y: 190,
@@ -898,6 +907,7 @@ export const STAGE1_RIVAL_CAMPS: readonly RivalCampDef[] = [
     ],
     clearBonusCash: 220,
     clearBonusItems: { scrap: 10, ice: 8 },
+    primitiveClearBonusItems: { wood: 24, stone: 18, meat: 16, fur: 14 },
   },
 ];
 

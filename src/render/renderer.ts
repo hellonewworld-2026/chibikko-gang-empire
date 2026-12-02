@@ -20,6 +20,7 @@ import {
   drawItemIconWorld,
   drawPlayerBoss,
   drawRaider,
+  drawWildAnimal,
 } from './characters';
 import { GroundCache } from './groundCache';
 import { DayNightLightMap } from './lighting';
@@ -179,6 +180,15 @@ export class GameRenderer {
       renderables.push({
         y: r.y,
         draw: (c) => drawRaider(c, assets, r),
+      });
+    }
+
+    // Roaming 3D Wild Animals (Snow Rabbit, Boar, Ice Wolf, Baby Mammoth)
+    for (const a of state.wildlife) {
+      if (!isWorldPosRevealed(state, a.x, a.y)) continue;
+      renderables.push({
+        y: a.y,
+        draw: (c) => drawWildAnimal(c, assets, a),
       });
     }
 

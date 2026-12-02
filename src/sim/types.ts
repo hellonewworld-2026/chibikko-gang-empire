@@ -211,6 +211,33 @@ export interface Raider {
   isBoss: boolean;
 }
 
+export type WildlifeSpecies = 'rabbit' | 'boar' | 'wolf' | 'mammoth';
+
+export interface WildAnimal {
+  id: number;
+  species: WildlifeSpecies;
+  x: number;
+  y: number;
+  homeX: number;
+  homeY: number;
+  vx: number;
+  vy: number;
+  hp: number;
+  maxHp: number;
+  facing: number;
+  facingVisual: number;
+  moveAngle: number;
+  walkPhase: number;
+  hitFlash: number;
+  knockbackX: number;
+  knockbackY: number;
+  attackCooldown: number;
+  wanderTimer: number;
+  wanderTargetX: number;
+  wanderTargetY: number;
+  provokedTimer: number;
+}
+
 export interface Snowflake {
   x: number;
   y: number;
@@ -318,11 +345,13 @@ export interface GameState {
   customers: Customer[];
   henchmen: Henchman[];
   raiders: Raider[];
+  wildlife: WildAnimal[];
   snowflakes: Snowflake[];
 
   raidTimer: number;
   raidWave: number;
   raidBannerTimer: number;
+  wildlifeSpawnTimer: number;
   blizzardTimer: number;
   blizzardActiveTimer: number;
   goldenCrateTimer: number;

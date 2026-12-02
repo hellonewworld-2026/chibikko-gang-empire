@@ -374,3 +374,60 @@ export function drawRaider(
 
   ctx.restore();
 }
+
+export function drawWildAnimal(
+  ctx: CanvasRenderingContext2D,
+  assets: SpriteAssetManager,
+  a: Readonly<import('../sim/types').WildAnimal>
+): void {
+  const speedMag = Math.hypot(a.vx, a.vy);
+  const moveRatio = Math.min(1, speedMag / 95);
+  const hop = moveRatio > 0.08 ? Math.abs(Math.sin(a.walkPhase)) * (a.species === 'rabbit' ? 5.2 : 3.2) * moveRatio : 0;
+
+  ctx.save();
+  ctx.translate(a.x, a.y);
+
+  // Soft ground shadow
+  const shScale = 1 - hop * 0.03;
+  const rx = a.species === 'mammoth' ? 20 : a.species === 'rabbit' ? 10 : 14;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+  ctx.beginPath();
+  ctx.ellipse(0, 3, rx * shScale, rx * 0.42 * shScale, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const spriteId = `animal_${a.species}`;
+  const drew = drawAnimatedCharacterSprite(ctx, assets, spriteId, {
+    x: 0,
+    y: 2,
+    facingVisual: a.facingVisual,
+    moveAngle: a.moveAngle,
+    walkPhase: a.walkPhase,
+    moveRatio,
+    hitFlash: a.hitFlash > 0.15,
+  });
+
+  if (!drew) {
+    ctx.fillStyle = a.species === 'rabbit' ? '#f8fafc' : a.species === 'wolf' ? '#94a3b8' : '#92400e';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, -10 - hop, rx * 0.8, rx * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Show compact HP bar when damaged
+  if (a.hp < a.maxHp) {
+    const barW = a.species === 'mammoth' ? 38 : 26;
+    const barY = a.species === 'mammoth' ? -56 : -38;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    roundRectPath(ctx, -barW / 2 - 1, barY - 1, barW + 2, 5.5, 2.5);
+    ctx.fill();
+    ctx.fillStyle = '#4ade80';
+    const ratio = Math.max(0, Math.min(1, a.hp / Math.max(1, a.maxHp)));
+    ctx.fillRect(-barW / 2, barY, barW * ratio, 3.5);
+  }
+
+  ctx.restore();
+}
+

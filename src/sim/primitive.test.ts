@@ -147,4 +147,61 @@ describe('Primitive Era Guided Tutorial, Systematic Upgrades & Fog-of-Snow (src/
     expect(restored.primitive.bonfireLevel).toBe(5);
     expect(getRescuedPopulation(restored.primitive)).toBe(8);
   });
+
+  it('pays stone/meat/fur on build pads so stone_quarry and Bonfire Lv.2 complete when player stands on pad', async () => {
+    const { updateSimulation } = await import('./world');
+    const state = createInitialState();
+    state.primitive.tutorialStep = 5;
+    state.primitive.chapter = 1;
+    state.primitive.bonfireFuel = 90;
+    state.grid.unlockedSectorIds = ['sec_r1_e'];
+    state.facilities.straw_tent_1.built = true;
+    state.facilities.branch_camp.built = true;
+    state.inventory.wood = 40;
+    state.inventory.stone = 20;
+
+    const quarryDef = state.stage.facilities.find((f) => f.id === 'stone_quarry')!;
+    state.player.x = quarryDef.padX;
+    state.player.y = quarryDef.padY;
+
+    for (let i = 0; i < 120; i++) {
+      updateSimulation(state, { x: 0, y: 0 }, 0.05);
+      if (state.facilities.stone_quarry.built) break;
+    }
+    updateSimulation(state, { x: 0, y: 0 }, 0.05);
+    expect(state.facilities.stone_quarry.built).toBe(true);
+    expect(state.primitive.tutorialStep).toBe(6);
+
+    // Next, stand on Bonfire Lv.2 pad with wood + stone -> upgrades to Lv.2!
+    state.inventory.wood = 60;
+    state.inventory.stone = 20;
+    state.player.x = state.stage.hqPadX;
+    state.player.y = state.stage.hqPadY;
+    for (let i = 0; i < 180; i++) {
+      updateSimulation(state, { x: 0, y: 0 }, 0.05);
+      if (state.primitive.bonfireLevel >= 2) break;
+    }
+    updateSimulation(state, { x: 0, y: 0 }, 0.05);
+    expect(state.primitive.bonfireLevel).toBe(2);
+    expect(state.primitive.tutorialStep).toBe(7);
+  });
+
+  it('hunts wild animals for meat & fur and uses Stone-Age tribal enemy names in Era 1', async () => {
+    const { getEnemyDisplayName } = await import('../data/characters');
+    const { damageWildAnimal, spawnWildAnimal } = await import('./wildlife');
+    const state = createInitialState();
+    state.primitive.tutorialStep = 4;
+    state.grid.unlockedSectorIds = ['sec_r1_e'];
+
+    expect(getEnemyDisplayName('punk_boy', 1)).toBe('石槍の蛮族');
+    expect(getEnemyDisplayName('rival_boss', 1)).toBe('北のマンモス族長');
+
+    const rabbit = spawnWildAnimal(state, 'rabbit', state.stage.hqX + 200, state.stage.hqY);
+    const killed = damageWildAnimal(state, rabbit, 100, state.stage.hqX, state.stage.hqY);
+    expect(killed).toBe(true);
+    expect(state.wildlife.length).toBe(0);
+    expect(state.pickups.some((p) => p.type === 'meat' && p.amount >= 1)).toBe(true);
+    expect(state.pickups.some((p) => p.type === 'fur' && p.amount >= 1)).toBe(true);
+  });
 });
+
