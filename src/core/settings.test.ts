@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../sim/state';
+import { updateSimulation } from '../sim/world';
 import { BGM_TRACKS, type BgmTrackId, resolveBgmTrack } from './bgm';
 import type { StorageLike } from './save';
-import { DEFAULT_SETTINGS, loadSettings, saveSettings, SETTINGS_STORAGE_KEY } from './settings';
+import {
+  DEFAULT_SETTINGS,
+  getResourceSpeedMultiplier,
+  loadSettings,
+  saveSettings,
+  SETTINGS_STORAGE_KEY,
+} from './settings';
 
 function createMemoryStorage(): StorageLike {
   const map = new Map<string, string>();
@@ -26,7 +33,7 @@ describe('GameSettings persistence', () => {
     expect(loadSettings(store)).toEqual(DEFAULT_SETTINGS);
   });
 
-  it('persists toggles and clamps volumes cleanly', () => {
+  it('persists toggles, resourceSpeed, and clamps volumes cleanly', () => {
     const store = createMemoryStorage();
     saveSettings(
       {
@@ -41,6 +48,7 @@ describe('GameSettings persistence', () => {
         showParticles: false,
         screenShake: false,
         showBgmToast: false,
+        resourceSpeed: 'fast',
       },
       store
     );
@@ -55,6 +63,36 @@ describe('GameSettings persistence', () => {
     expect(loaded.showParticles).toBe(false);
     expect(loaded.screenShake).toBe(false);
     expect(loaded.showBgmToast).toBe(false);
+    expect(loaded.resourceSpeed).toBe('fast');
+    expect(getResourceSpeedMultiplier('slow')).toBe(0.65);
+    expect(getResourceSpeedMultiplier('normal')).toBe(1.0);
+    expect(getResourceSpeedMultiplier('fast')).toBe(2.0);
+    expect(getResourceSpeedMultiplier('turbo')).toBe(3.5);
+  });
+
+  it('accelerates node respawns and wood generator output when resourceSpeedMult > 1', () => {
+    const sNormal = createInitialState();
+    const sFast = createInitialState();
+    sNormal.resourceSpeedMult = 1.0;
+    sFast.resourceSpeedMult = 2.0;
+
+    sNormal.nodes[0].respawnTimer = 10;
+    sFast.nodes[0].respawnTimer = 10;
+    sNormal.facilities.branch_camp.built = true;
+    sFast.facilities.branch_camp.built = true;
+
+    for (let i = 0; i < 120; i++) {
+      updateSimulation(sNormal, { x: 0, y: 0 }, 0.05);
+      updateSimulation(sFast, { x: 0, y: 0 }, 0.05);
+    }
+
+    // After 6s: normal still waiting (~4s left), fast (2x -> 12s progress) has already respawned!
+    expect(sNormal.nodes[0].respawnTimer).toBeGreaterThan(3);
+    expect(sFast.nodes[0].respawnTimer).toBe(0);
+    // And fast branch_camp produced strictly more wood!
+    expect(sFast.facilities.branch_camp.pendingWood).toBeGreaterThan(
+      sNormal.facilities.branch_camp.pendingWood
+    );
   });
 });
 

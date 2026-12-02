@@ -359,6 +359,7 @@ export function createInitialState(stage: StageDef = STAGE_1_SNOWLOT): GameState
     raidWave: 0,
     raidBannerTimer: 0,
     wildlifeSpawnTimer: 1.8,
+    resourceSpeedMult: 1.0,
     blizzardTimer: 65,
     blizzardActiveTimer: 0,
     goldenCrateTimer: stage.goldenBonus.firstSpawnSec,

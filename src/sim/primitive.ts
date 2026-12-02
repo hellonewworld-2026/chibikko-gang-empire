@@ -60,10 +60,10 @@ export interface Era2RequirementStatus {
 }
 
 export const BONFIRE_UPGRADE_COSTS: Readonly<Record<1 | 2 | 3 | 4, ItemCostMap>> = {
-  1: { wood: 45, stone: 14 },
-  2: { wood: 145, stone: 70, meat: 28 },
-  3: { wood: 340, stone: 200, fur: 80, meat: 90 },
-  4: { wood: 640, stone: 410, fur: 175, meat: 205 },
+  1: { wood: 32, stone: 12 },
+  2: { wood: 95, stone: 60, meat: 24 },
+  3: { wood: 220, stone: 170, fur: 70, meat: 80 },
+  4: { wood: 420, stone: 340, fur: 150, meat: 175 },
 };
 
 export const BONFIRE_HEAT_TILES: Readonly<Record<BonfireLevel, number>> = {
@@ -103,7 +103,7 @@ export const FROZEN_SURVIVOR_DEFS: readonly FrozenSurvivorDef[] = [
 ];
 
 export const THAW_DURATION_SEC = 2.0;
-export const FUEL_PER_WOOD = 22;
+export const FUEL_PER_WOOD = 24;
 export const ERA2_MIN_BONFIRE = 5;
 export const ERA2_MIN_POP = 8;
 export const ERA2_MIN_SECTORS = 8;
@@ -195,9 +195,9 @@ export function getBonfireFuelBurnPerSec(
   hasFireCraft: boolean
 ): number {
   const pop = getRescuedPopulation(prim);
-  const blizzardPenalty = isBlizzard ? (prim.tutorialStep < 4 ? 0.22 : 0.95) : 0;
-  const raw = 0.45 + prim.bonfireLevel * 0.09 + pop * 0.05 + blizzardPenalty;
-  return hasFireCraft ? raw * 0.72 : raw;
+  const blizzardPenalty = isBlizzard ? (prim.tutorialStep < 4 ? 0.14 : 0.62) : 0;
+  const raw = 0.30 + prim.bonfireLevel * 0.06 + pop * 0.035 + blizzardPenalty;
+  return hasFireCraft ? raw * 0.70 : raw;
 }
 
 export function getBonfireHeatIntensity(prim: Readonly<PrimitiveProgressState>): number {

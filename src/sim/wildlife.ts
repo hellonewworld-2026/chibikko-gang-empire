@@ -184,7 +184,8 @@ export function updateWildlife(
       : Math.min(8, Math.max(2, 1 + unlockedSectorCount));
 
   // Periodic wildlife spawn on unlocked snow tiles outside central bonfire safe zone
-  state.wildlifeSpawnTimer -= dt;
+  const speedMult = Math.max(0.25, state.resourceSpeedMult || 1.0);
+  state.wildlifeSpawnTimer -= dt * speedMult;
   if (state.wildlifeSpawnTimer <= 0 && state.wildlife.length < targetCount) {
     state.wildlifeSpawnTimer = state.wildlife.length < 2 ? 1.8 : 7.5;
     const { hqTileX, hqTileY } = state.grid.origin;

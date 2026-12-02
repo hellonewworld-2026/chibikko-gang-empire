@@ -51,7 +51,7 @@ describe('Square Grid Territory & Warmth (src/sim/grid.ts)', () => {
 
     const east = grid.sectors.find((s) => s.id === 'sec_r1_e')!;
     const cost0 = getEffectiveSectorCost(grid, east);
-    expect(cost0.wood).toBe(18);
+    expect(cost0.wood).toBe(12);
 
     // Unlock east sector -> corner NE/SE and outer east become unlockable
     grid.unlockedSectorIds.push('sec_r1_e');
@@ -62,7 +62,7 @@ describe('Square Grid Territory & Warmth (src/sim/grid.ts)', () => {
 
     const west = grid.sectors.find((s) => s.id === 'sec_r1_w')!;
     const cost1 = getEffectiveSectorCost(grid, west);
-    expect(cost1.wood).toBe(Math.ceil(18 * 1.35));
+    expect(cost1.wood).toBe(Math.ceil(12 * 1.35));
   });
 
   it('computes tile-based warmth from heat sources and validates footprint placement', () => {

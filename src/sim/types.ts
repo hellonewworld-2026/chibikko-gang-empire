@@ -352,6 +352,7 @@ export interface GameState {
   raidWave: number;
   raidBannerTimer: number;
   wildlifeSpawnTimer: number;
+  resourceSpeedMult: number;
   blizzardTimer: number;
   blizzardActiveTimer: number;
   goldenCrateTimer: number;
