@@ -47,13 +47,12 @@ def clear_scene():
 def setup_studio(samples: int, res_x: int, res_y: int):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
-    scene.cycles.samples = samples
     scene.cycles.use_denoising = True
+    gpu_found = False
     try:
         prefs = bpy.context.preferences.addons["cycles"].preferences
         prefs.compute_device_type = "CUDA"
         prefs.get_devices()
-        gpu_found = False
         for d in prefs.devices:
             if d.type != "CPU":
                 d.use = True
@@ -61,6 +60,7 @@ def setup_studio(samples: int, res_x: int, res_y: int):
         scene.cycles.device = "GPU" if gpu_found else "CPU"
     except Exception:
         scene.cycles.device = "CPU"
+    scene.cycles.samples = samples if gpu_found else min(samples, 8)
 
     scene.render.film_transparent = True
     scene.render.image_settings.file_format = "PNG"

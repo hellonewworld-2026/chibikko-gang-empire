@@ -32,6 +32,7 @@ def parse_args():
     parser.add_argument("--res-x", type=int, default=160)
     parser.add_argument("--res-y", type=int, default=192)
     parser.add_argument("--export-glb", action="store_true")
+    parser.add_argument("--only", default="", help="Optional comma-separated asset IDs to render")
     return parser.parse_args(argv)
 
 
@@ -72,17 +73,20 @@ def add_part(kind: str, name: str, loc, scale, mat, rot=(0, 0, 0), parent=None):
 def setup_studio(samples: int, res_x: int, res_y: int):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
-    scene.cycles.samples = samples
     scene.cycles.use_denoising = True
+    gpu_found = False
     try:
         prefs = bpy.context.preferences.addons["cycles"].preferences
         prefs.compute_device_type = "CUDA"
         prefs.get_devices()
         for d in prefs.devices:
-            d.use = True
-        scene.cycles.device = "GPU"
+            if d.type != "CPU":
+                d.use = True
+                gpu_found = True
+        scene.cycles.device = "GPU" if gpu_found else "CPU"
     except Exception:
         scene.cycles.device = "CPU"
+    scene.cycles.samples = samples if gpu_found else min(samples, 8)
 
     scene.render.film_transparent = True
     scene.render.image_settings.file_format = "PNG"
@@ -256,7 +260,9 @@ ERA1_CAST_SPECS = [
 def main():
     args = parse_args()
     os.makedirs(args.out, exist_ok=True)
-    for spec in ERA1_CAST_SPECS:
+    only_set = {s.strip() for s in args.only.split(",") if s.strip()} if args.only else set()
+    specs = [s for s in ERA1_CAST_SPECS if not only_set or s["id"] in only_set]
+    for spec in specs:
         clear_scene()
         setup_studio(args.samples, args.res_x, args.res_y)
         if spec["kind"] == "humanoid":
@@ -270,7 +276,7 @@ def main():
             spec["id"],
             args.export_glb,
         )
-    print(f"Rendered {len(ERA1_CAST_SPECS)} Era 1 3D assets -> {args.out}")
+    print(f"Rendered {len(specs)} Era 1 3D assets -> {args.out}")
 
 
 if __name__ == "__main__":
