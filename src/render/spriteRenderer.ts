@@ -134,12 +134,11 @@ export function drawAnimatedCharacterSprite(
       dh
     );
   } else {
-    // Smooth horizontal turn scale (avoids harsh 1-frame paper flip!)
+    // Crisp horizontal facing flip without paper-thin card squashing (avoids flat 2D card-spin look)
     const facingDefault = entry.facingDefault ?? 1;
-    const rawTurn = opts.facingVisual * facingDefault;
-    const turnScaleX = (rawTurn >= 0 ? 1 : -1) * Math.max(0.28, Math.abs(rawTurn));
+    const flipX = opts.facingVisual * facingDefault >= 0 ? 1 : -1;
 
-    ctx.scale(baseScale * squashX * turnScaleX, baseScale * squashY);
+    ctx.scale(baseScale * squashX * flipX, baseScale * squashY);
     ctx.drawImage(image, -dw * entry.anchorX, -dh * entry.anchorY, dw, dh);
   }
 

@@ -294,15 +294,16 @@ export function updateWildlife(
       desiredVy += ((a.y - stage.hqY) / distHq) * 70;
     }
 
-    a.vx = desiredVx;
-    a.vy = desiredVy;
+    const steerLerp = Math.min(1, dt * 7.5);
+    a.vx += (desiredVx - a.vx) * steerLerp;
+    a.vy += (desiredVy - a.vy) * steerLerp;
     a.x = clamp(a.x + a.vx * dt, 100, stage.worldWidth - 100);
     a.y = clamp(a.y + a.vy * dt, 100, stage.worldHeight - 100);
 
     const speedMag = Math.hypot(a.vx, a.vy);
-    if (speedMag > 6) {
+    if (speedMag > 8) {
       a.moveAngle = Math.atan2(a.vy, a.vx);
-      if (Math.abs(a.vx) > 5) a.facing = a.vx >= 0 ? 1 : -1;
+      if (Math.abs(a.vx) > 10) a.facing = a.vx >= 0 ? 1 : -1;
       a.walkPhase += dt * (8 + speedMag * 0.03);
     } else {
       a.walkPhase += dt * 1.8;
