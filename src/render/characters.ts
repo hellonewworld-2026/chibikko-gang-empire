@@ -157,15 +157,17 @@ export function drawPlayerBoss(
     ctx.fill();
   }
 
-  // Crisp subtle player indicator ring
-  ctx.strokeStyle = isFever
-    ? 'rgba(251, 146, 60, 0.95)'
-    : state.hqLevel >= 6
-    ? 'rgba(250, 204, 21, 0.85)'
-    : 'rgba(255, 255, 255, 0.65)';
-  ctx.lineWidth = isFever ? 2.5 : 1.8;
+  // Crisp golden player indicator ring (Gold = You, Cyan = Allies, Crimson = Enemies)
+  ctx.fillStyle = isFever ? 'rgba(251, 146, 60, 0.22)' : 'rgba(250, 204, 21, 0.16)';
   ctx.beginPath();
-  ctx.ellipse(0, 3, 14, 6.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 3, 15.5, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = isFever
+    ? 'rgba(251, 146, 60, 0.98)'
+    : 'rgba(250, 204, 21, 0.92)';
+  ctx.lineWidth = isFever ? 2.6 : 2.1;
+  ctx.beginPath();
+  ctx.ellipse(0, 3, 15.5, 7, 0, 0, Math.PI * 2);
   ctx.stroke();
 
   // Dynamic ground shadow (shrinks slightly as character hops)
@@ -243,6 +245,27 @@ export function drawPlayerBoss(
   ctx.restore();
 }
 
+function getHenchmanTaskTag(h: Readonly<Henchman>): string {
+  if (h.role === 'bodyguard') return `🛡️ ${h.name}`;
+  switch (h.state) {
+    case 'stoke_fire':
+      return `🔥 薪くべ`;
+    case 'build_assist':
+      return `🔨 建設`;
+    case 'collect_hut':
+    case 'collect_cash':
+      return `📦 回収`;
+    case 'chase_raider':
+      return `🛡️ 防衛`;
+    case 'return_wood':
+      return `🪵 運搬`;
+    case 'harvest':
+      return `⛏️ ${h.name}`;
+    default:
+      return `味方 ${h.name}`;
+  }
+}
+
 export function drawHenchman(
   ctx: CanvasRenderingContext2D,
   assets: SpriteAssetManager,
@@ -255,9 +278,20 @@ export function drawHenchman(
   ctx.save();
   ctx.translate(h.x, h.y);
 
+  // Unmistakable bright cyan-blue ALLY team ring & underfoot aura
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.26)';
+  ctx.beginPath();
+  ctx.ellipse(0, 3, 14, 6.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.ellipse(0, 3, 14, 6.4, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
   ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
   ctx.beginPath();
-  ctx.ellipse(0, 3, 10, 4.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 3, 9.5, 4, 0, 0, Math.PI * 2);
   ctx.fill();
 
   if (h.carriedStack.length > 0) {
@@ -280,6 +314,21 @@ export function drawHenchman(
     ctx.arc(0, -14 - hop, 8, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  // Crisp compact cyan-bordered ally task/name badge
+  const tag = getHenchmanTaskTag(h);
+  ctx.font = '800 9.5px "Noto Sans JP", system-ui, sans-serif';
+  const tw = Math.max(42, ctx.measureText(tag).width + 10);
+  const tagY = -52;
+  ctx.fillStyle = 'rgba(12, 34, 64, 0.86)';
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 1.3;
+  roundRectPath(ctx, -tw / 2, tagY, tw, 15, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#e0f2fe';
+  ctx.textAlign = 'center';
+  ctx.fillText(tag, 0, tagY + 10.8);
 
   ctx.restore();
 }
@@ -336,11 +385,17 @@ export function drawRaider(
   ctx.save();
   ctx.translate(r.x, r.y);
 
-  // Compact threat ring
-  ctx.strokeStyle = r.isBoss ? 'rgba(239, 68, 68, 0.9)' : 'rgba(248, 113, 113, 0.52)';
-  ctx.lineWidth = r.isBoss ? 2.4 : 1.5;
+  // Unmistakable bold crimson ENEMY hazard ring & red floor tint
+  const rx = r.isBoss ? 19 : 14;
+  const ry = r.isBoss ? 8.5 : 6.4;
+  ctx.fillStyle = r.isBoss ? 'rgba(220, 38, 38, 0.36)' : 'rgba(239, 68, 68, 0.28)';
   ctx.beginPath();
-  ctx.ellipse(0, 3, r.isBoss ? 16 : 11, r.isBoss ? 7 : 4.8, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 3, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = r.isBoss ? '#facc15' : '#ef4444';
+  ctx.lineWidth = r.isBoss ? 2.8 : 2.3;
+  ctx.beginPath();
+  ctx.ellipse(0, 3, rx, ry, 0, 0, Math.PI * 2);
   ctx.stroke();
 
   const drew = drawAnimatedCharacterSprite(ctx, assets, def.spriteId, {
@@ -360,17 +415,34 @@ export function drawRaider(
     ctx.fill();
   }
 
-  // Show HP bar only when damaged or mini-boss (keeps screen super clean!)
-  if (r.hp < r.maxHp || r.isBoss) {
-    const barW = r.isBoss ? 42 : 28;
-    const barY = r.isBoss ? -56 : -45;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    roundRectPath(ctx, -barW / 2 - 1, barY - 1, barW + 2, 5.5, 2.5);
-    ctx.fill();
-    ctx.fillStyle = r.isBoss ? '#f59e0b' : '#ef4444';
-    const ratio = Math.max(0, Math.min(1, r.hp / Math.max(1, r.maxHp)));
-    ctx.fillRect(-barW / 2, barY, barW * ratio, 3.5);
-  }
+  // Always-visible crimson enemy threat tag + HP bar (zero confusion with blue allies!)
+  const badgeLabel = r.isBoss
+    ? '👑 族長'
+    : r.archetype === 'elite_thug'
+    ? '💀 強敵'
+    : '⚔️ 敵';
+  const barW = r.isBoss ? 44 : 30;
+  const barY = r.isBoss ? -56 : -47;
+
+  ctx.font = '900 9.5px "Noto Sans JP", system-ui, sans-serif';
+  const tw = Math.max(barW + 8, ctx.measureText(badgeLabel).width + 10);
+  ctx.fillStyle = r.isBoss ? 'rgba(127, 29, 29, 0.94)' : 'rgba(153, 27, 27, 0.90)';
+  ctx.strokeStyle = r.isBoss ? '#facc15' : '#fca5a5';
+  ctx.lineWidth = 1.3;
+  roundRectPath(ctx, -tw / 2, barY - 16, tw, 14.5, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = r.isBoss ? '#fef08a' : '#fee2e2';
+  ctx.textAlign = 'center';
+  ctx.fillText(badgeLabel, 0, barY - 5.4);
+
+  // Always-visible HP bar directly under threat badge
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  roundRectPath(ctx, -barW / 2 - 1, barY - 0.5, barW + 2, 5.5, 2.5);
+  ctx.fill();
+  ctx.fillStyle = r.isBoss ? '#f59e0b' : '#ef4444';
+  const ratio = Math.max(0, Math.min(1, r.hp / Math.max(1, r.maxHp)));
+  ctx.fillRect(-barW / 2, barY + 0.5, barW * ratio, 3.5);
 
   ctx.restore();
 }

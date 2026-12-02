@@ -411,9 +411,7 @@ export function drawFrozenSurvivor(
   ctx.ellipse(0, 6, 22, 12, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Draw single front-facing chibi frame tinted icy blue
-  ctx.save();
-  ctx.filter = 'hue-rotate(175deg) saturate(1.25) brightness(1.18)';
+  // Draw single front-facing chibi frame cleanly (no ctx.filter — avoids Android Skia GPU artifacts)
   const drew = drawAnimatedCharacterSprite(ctx, assets, surv.allyId, {
     x: 0,
     y: 4,
@@ -423,7 +421,6 @@ export function drawFrozenSurvivor(
     walkPhase: 0,
     moveRatio: 0,
   });
-  ctx.restore();
 
   if (!drew) {
     ctx.fillStyle = '#93c5fd';
@@ -432,13 +429,23 @@ export function drawFrozenSurvivor(
     ctx.fill();
   }
 
-  // Translucent crystalline ice shell around survivor
-  const iceAlpha = Math.max(0.15, 0.52 * (1 - surv.thawProgress * 0.8));
-  ctx.fillStyle = `rgba(186, 230, 253, ${iceAlpha.toFixed(2)})`;
-  ctx.strokeStyle = 'rgba(224, 242, 254, 0.9)';
-  ctx.lineWidth = 1.8;
-  roundRectPath(ctx, -17, -38, 34, 44, 10);
+  // Translucent crystalline ice shell & diagonal specular glints around survivor
+  const iceAlpha = Math.max(0.18, 0.56 * (1 - surv.thawProgress * 0.78));
+  ctx.fillStyle = `rgba(125, 211, 252, ${iceAlpha.toFixed(2)})`;
+  ctx.strokeStyle = 'rgba(224, 242, 254, 0.94)';
+  ctx.lineWidth = 2;
+  roundRectPath(ctx, -18, -39, 36, 45, 10);
   ctx.fill();
+  ctx.stroke();
+
+  // Crystalline diagonal ice shine lines
+  ctx.strokeStyle = `rgba(255, 255, 255, ${(iceAlpha * 1.15).toFixed(2)})`;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-12, -31);
+  ctx.lineTo(-4, -20);
+  ctx.moveTo(4, -33);
+  ctx.lineTo(12, -23);
   ctx.stroke();
 
   // Floating help / thaw pill

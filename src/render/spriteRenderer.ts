@@ -53,11 +53,13 @@ export function drawManagedSprite(
   if (opts.alpha !== undefined && opts.alpha < 1) ctx.globalAlpha *= opts.alpha;
   ctx.scale(sx, sy);
 
-  if (opts.hitFlash) {
-    ctx.filter = 'brightness(1.85) saturate(1.4)';
-  }
-
   ctx.drawImage(image, -dw * entry.anchorX, -dh * entry.anchorY, dw, dh);
+  if (opts.hitFlash) {
+    // GPU-safe hit highlight (avoids ctx.filter Skia texture corruption on Android Chrome)
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.42;
+    ctx.drawImage(image, -dw * entry.anchorX, -dh * entry.anchorY, dw, dh);
+  }
   ctx.restore();
   return true;
 }
@@ -101,10 +103,6 @@ export function drawAnimatedCharacterSprite(
   ctx.translate(opts.x, opts.y - hop);
   ctx.rotate(walkLean + swingTilt);
 
-  if (opts.hitFlash) {
-    ctx.filter = 'brightness(1.85) saturate(1.4)';
-  }
-
   if (entry.sheet) {
     // 8-direction 3D rendered sprite sheet!
     // Directions ordered clockwise starting from South/Front (PI/2):
@@ -133,6 +131,21 @@ export function drawAnimatedCharacterSprite(
       dw,
       dh
     );
+    if (opts.hitFlash) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.48;
+      ctx.drawImage(
+        image,
+        sxPx,
+        syPx,
+        entry.sheet.frameWidth,
+        entry.sheet.frameHeight,
+        -dw * entry.anchorX,
+        -dh * entry.anchorY,
+        dw,
+        dh
+      );
+    }
   } else {
     // Crisp horizontal facing flip without paper-thin card squashing (avoids flat 2D card-spin look)
     const facingDefault = entry.facingDefault ?? 1;
@@ -140,6 +153,11 @@ export function drawAnimatedCharacterSprite(
 
     ctx.scale(baseScale * squashX * flipX, baseScale * squashY);
     ctx.drawImage(image, -dw * entry.anchorX, -dh * entry.anchorY, dw, dh);
+    if (opts.hitFlash) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.48;
+      ctx.drawImage(image, -dw * entry.anchorX, -dh * entry.anchorY, dw, dh);
+    }
   }
 
   ctx.restore();

@@ -120,32 +120,44 @@ export class GameLoop {
     if (!this.running) return;
     this.rafHandle = null;
 
-    const rawDt = (timestamp - this.lastTimestamp) / 1000;
-    this.lastTimestamp = timestamp;
+    try {
+      const rawDt = (timestamp - this.lastTimestamp) / 1000;
+      this.lastTimestamp = timestamp;
 
-    const safeDt = Number.isFinite(rawDt) && rawDt > 0 ? rawDt : 0;
-    const frameDt = Math.min(this.maxFrameDt, safeDt);
-    this.accumulator += frameDt;
+      const safeDt = Number.isFinite(rawDt) && rawDt > 0 ? rawDt : 0;
+      const frameDt = Math.min(this.maxFrameDt, safeDt);
+      this.accumulator += frameDt;
 
-    let steps = 0;
-    while (this.running && this.accumulator >= this.fixedDt && steps < this.maxSubsteps) {
-      this.onFixedStep(this.fixedDt);
-      if (!this.running) break;
-      this.accumulator -= this.fixedDt;
-      steps += 1;
-    }
+      let steps = 0;
+      while (this.running && this.accumulator >= this.fixedDt && steps < this.maxSubsteps) {
+        try {
+          this.onFixedStep(this.fixedDt);
+        } catch (err) {
+          console.error('[GameLoop] Fixed step error recovered:', err);
+          this.accumulator = 0;
+          break;
+        }
+        if (!this.running) break;
+        this.accumulator -= this.fixedDt;
+        steps += 1;
+      }
 
-    if (steps >= this.maxSubsteps && this.accumulator >= this.fixedDt) {
-      this.accumulator = 0;
-    }
+      if (steps >= this.maxSubsteps && this.accumulator >= this.fixedDt) {
+        this.accumulator = 0;
+      }
 
-    if (this.running) {
-      const alpha = Math.max(0, Math.min(1, this.accumulator / this.fixedDt));
-      this.onRender?.(alpha, frameDt);
-    }
-
-    if (this.running) {
-      this.rafHandle = this.requestFrame(this.tick);
+      if (this.running) {
+        const alpha = Math.max(0, Math.min(1, this.accumulator / this.fixedDt));
+        try {
+          this.onRender?.(alpha, frameDt);
+        } catch (err) {
+          console.error('[GameLoop] Render error recovered:', err);
+        }
+      }
+    } finally {
+      if (this.running) {
+        this.rafHandle = this.requestFrame(this.tick);
+      }
     }
   };
 }

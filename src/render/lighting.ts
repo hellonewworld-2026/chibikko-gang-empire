@@ -21,6 +21,9 @@ export class DayNightLightMap {
     viewHeight: number,
     state: Readonly<GameState>
   ): void {
+    if (!Number.isFinite(viewWidth) || !Number.isFinite(viewHeight) || viewWidth < 2 || viewHeight < 2) {
+      return;
+    }
     const visual = getDayNightVisual(state.dayNight);
     if (visual.ambientAlpha <= 0.02) return;
 
@@ -39,7 +42,7 @@ export class DayNightLightMap {
     }
 
     const lctx = this.ctx;
-    const zoom = state.camZoom;
+    const zoom = Number.isFinite(state.camZoom) && state.camZoom > 0.1 ? state.camZoom : 1;
     const toLightScreen = (wx: number, wy: number): { sx: number; sy: number } => ({
       sx: ((wx - state.camX) * zoom + viewWidth / 2) * scale,
       sy: ((wy - state.camY) * zoom + viewHeight / 2) * scale,
@@ -96,6 +99,7 @@ export class DayNightLightMap {
 
     // Step A: Fill ambient darkness & carve soft light holes
     lctx.save();
+    lctx.setTransform(1, 0, 0, 1, 0, 0);
     lctx.globalCompositeOperation = 'source-over';
     lctx.clearRect(0, 0, lw, lh);
     lctx.globalAlpha = visual.ambientAlpha;
@@ -107,8 +111,9 @@ export class DayNightLightMap {
     for (const lt of lights) {
       const { sx, sy } = toLightScreen(lt.x, lt.y);
       const r = lt.radius * zoom * scale;
+      if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(r) || r <= 2) continue;
       if (sx + r < 0 || sy + r < 0 || sx - r > lw || sy - r > lh) continue;
-      const g = lctx.createRadialGradient(sx, sy, r * 0.08, sx, sy, r);
+      const g = lctx.createRadialGradient(sx, sy, Math.max(0.5, r * 0.08), sx, sy, r);
       g.addColorStop(0, 'rgba(0,0,0,0.92)');
       g.addColorStop(0.55, 'rgba(0,0,0,0.45)');
       g.addColorStop(1, 'rgba(0,0,0,0)');
@@ -119,9 +124,11 @@ export class DayNightLightMap {
     }
     lctx.restore();
 
-    // Draw ambient shadow overlay onto main canvas
+    // Draw ambient shadow overlay across exact full CSS viewport
     ctx.save();
-    ctx.drawImage(this.canvas, 0, 0, viewWidth, viewHeight);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.drawImage(this.canvas, 0, 0, lw, lh, 0, 0, viewWidth, viewHeight);
 
     // Step B: Additive colored night glows (lanterns, windows, 5-path empire neons!)
     ctx.globalCompositeOperation = 'lighter';
@@ -130,6 +137,7 @@ export class DayNightLightMap {
       const sx = (lt.x - state.camX) * zoom + viewWidth / 2;
       const sy = (lt.y - state.camY) * zoom + viewHeight / 2;
       const r = lt.radius * zoom * 0.65;
+      if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(r) || r <= 3) continue;
       if (sx + r < 0 || sy + r < 0 || sx - r > viewWidth || sy - r > viewHeight) continue;
       const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, r);
       g.addColorStop(0, lt.color);

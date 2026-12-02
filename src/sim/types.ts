@@ -175,7 +175,15 @@ export interface Henchman {
   carriedStack: CarryItemId[];
   maxCarry: number;
   actionCooldown: number;
-  state: 'idle' | 'harvest' | 'collect_cash' | 'return_wood' | 'chase_raider';
+  state:
+    | 'idle'
+    | 'harvest'
+    | 'collect_cash'
+    | 'collect_hut'
+    | 'stoke_fire'
+    | 'build_assist'
+    | 'return_wood'
+    | 'chase_raider';
   targetNodeId: string | null;
   targetRaiderId: number | null;
 }
