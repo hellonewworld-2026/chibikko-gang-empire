@@ -135,7 +135,9 @@ export class GameRenderer {
         fs.pendingWood >= 1 ||
         fs.pendingStone >= 1 ||
         fs.pendingMeat >= 1 ||
-        fs.pendingFur >= 1
+        fs.pendingFur >= 1 ||
+        fs.pendingScrap >= 1 ||
+        fs.pendingIce >= 1
       ) {
         renderables.push({
           y: fs.cashPileY + 12,

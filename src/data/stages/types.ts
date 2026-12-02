@@ -17,19 +17,33 @@ export const FACILITY_IDS = [
   'tannery',
   'watch_tower',
   'ancestral_totem',
-  // Era 2+ — Trade, Industry & Metropolis
+  // Era 2 — Ancient Era (6 facilities)
   'wood_shed',
   'henchman_1',
   'lemonade_stand',
-  'pizza_stand',
   'turret_west',
-  'arcade_corner',
   'henchman_2',
+  'scrap_smithy',
+  // Era 3 — Medieval Era (6 facilities)
+  'pizza_stand',
+  'arcade_corner',
   'bodyguard_post',
   'soda_factory',
   'turret_east',
   'henchman_3',
+  // Era 4 — Early Modern / Industrial Era (4 facilities)
   'gold_vault',
+  'scrap_recycler',
+  'neon_arcade_plaza',
+  'cryo_extractor',
+  // Era 5 — Modern Era (3 facilities)
+  'cryo_refinery',
+  'cyber_data_center',
+  'laser_turret_north',
+  // Era 6 — Near-Future Era (3 facilities)
+  'quantum_fabricator',
+  'neo_stock_exchange',
+  'orbital_beacon',
 ] as const;
 
 export type FacilityId = (typeof FACILITY_IDS)[number];
@@ -58,6 +72,9 @@ export interface HqEraDef {
   readonly triggersDoctrineTier: DoctrinePerkTier | null;
   readonly roofColor: string;
   readonly wallColor: string;
+  readonly eraHeadline?: string;
+  readonly eraBossQuote?: string;
+  readonly eraCapabilitySummary?: string;
 }
 
 export interface FacilityDef {
@@ -89,6 +106,10 @@ export interface FacilityDef {
   readonly stonePerCycle?: number;
   readonly meatPerCycle?: number;
   readonly furPerCycle?: number;
+  readonly scrapPerCycle?: number;
+  readonly icePerCycle?: number;
+  readonly globalIncomeBonus?: number;
+  readonly globalAutoSpeedMult?: number;
   readonly popCapBonus?: number;
   readonly coldResistBonus?: number;
   readonly heatRadiusTiles?: number;

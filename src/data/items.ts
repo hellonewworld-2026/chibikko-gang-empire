@@ -135,6 +135,69 @@ export const ITEM_LIST: readonly ItemDef[] = ITEM_IDS.map((id) => ITEMS[id]);
 const ITEM_ID_SET: ReadonlySet<string> = new Set(ITEM_IDS);
 const CARRY_ITEM_ID_SET: ReadonlySet<string> = new Set(CARRY_ITEM_IDS);
 
+export const ERA_ITEM_LABELS: Readonly<Record<ItemId, Readonly<Record<EraLevel, { readonly name: string; readonly shortName: string }>>>> = {
+  wood: {
+    1: { name: '落ち枝・薪', shortName: '薪' },
+    2: { name: '原木・ヒノキ材', shortName: '木材' },
+    3: { name: '加工角材・梁', shortName: '角材' },
+    4: { name: '製材・枕木', shortName: '製材' },
+    5: { name: '構造合板・建材', shortName: '建材' },
+    6: { name: 'バイオカーボン材', shortName: '生体材' },
+  },
+  stone: {
+    1: { name: '黒曜石・原石', shortName: '石' },
+    2: { name: '切石・大理石', shortName: '切石' },
+    3: { name: '城壁石材・漆喰', shortName: '石垣' },
+    4: { name: '赤レンガ・セメント', shortName: '煉瓦' },
+    5: { name: '鉄筋コンクリート', shortName: '鋼泥' },
+    6: { name: 'ナノセラミック装甲', shortName: 'ナノ' },
+  },
+  meat: {
+    1: { name: '獣の生肉', shortName: '生肉' },
+    2: { name: '干し肉・穀物', shortName: '兵糧' },
+    3: { name: '燻製肉・黒パン', shortName: '食糧' },
+    4: { name: '缶詰・洋食糧', shortName: '缶詰' },
+    5: { name: '冷凍食品・弁当', shortName: '食品' },
+    6: { name: '完全栄養カプセル', shortName: '栄養' },
+  },
+  fur: {
+    1: { name: '獣の毛皮', shortName: '毛皮' },
+    2: { name: '麻布・羊毛織物', shortName: '織物' },
+    3: { name: '絹織物・羅紗', shortName: '羅紗' },
+    4: { name: '紡績毛織・革', shortName: '毛革' },
+    5: { name: '高機能防寒繊維', shortName: '防寒' },
+    6: { name: '断熱メタ繊維', shortName: '断熱' },
+  },
+  scrap: {
+    1: { name: '隕鉄・硬石', shortName: '鉱石' },
+    2: { name: '青銅・玉鋼', shortName: '青銅' },
+    3: { name: '鍛造鉄・鋼材', shortName: '鍛鉄' },
+    4: { name: '製鉄鋼材・歯車', shortName: '鋼材' },
+    5: { name: '精密合金・鉄材', shortName: '合金' },
+    6: { name: '量子チタン合金', shortName: '量子' },
+  },
+  ice: {
+    1: { name: '万年雪の氷塊', shortName: '氷塊' },
+    2: { name: '霊峰の氷室氷', shortName: '氷室' },
+    3: { name: '秘蔵の氷晶', shortName: '氷晶' },
+    4: { name: '高純度氷結晶', shortName: '結晶' },
+    5: { name: '超電導クライオ晶', shortName: '電導' },
+    6: { name: '極寒ゼロポイント晶', shortName: '零晶' },
+  },
+  cash: {
+    1: { name: '貝貨・宝玉', shortName: '宝貝' },
+    2: { name: '青銅貨・デナリウス', shortName: '銅貨' },
+    3: { name: '永楽通宝・金貨', shortName: '金貨' },
+    4: { name: '銀貨・文明紙幣', shortName: '紙幣' },
+    5: { name: 'キャッシュ・札束', shortName: '現金' },
+    6: { name: 'ネオ・クレジット', shortName: '電貨' },
+  },
+};
+
+export function getItemDisplayLabel(id: ItemId, era: EraLevel): { readonly name: string; readonly shortName: string } {
+  return ERA_ITEM_LABELS[id][era] ?? { name: ITEMS[id].name, shortName: ITEMS[id].shortName };
+}
+
 export function createEmptyInventory(): ItemInventory {
   return { wood: 0, stone: 0, meat: 0, fur: 0, scrap: 0, ice: 0, cash: 0 };
 }

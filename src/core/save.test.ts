@@ -407,7 +407,7 @@ describe('SaveSchemaV2 & v1 migration', () => {
       expect(clean.carriedStack).toEqual(['wood', 'scrap', 'ice']);
       expect(clean.hp).toBe(0);
       expect(clean.warmth).toBe(100);
-      expect(clean.upgrades).toEqual({ speed: 0, carry: 6, power: 0, income: 3 });
+      expect(clean.upgrades).toEqual({ speed: 0, carry: 8, power: 0, income: 3 });
       expect(clean.unlockedTechIds).toEqual(['fire_craft', 'plasma_mining']);
       expect(clean.hqLevel).toBe(6);
       expect(clean.hqPaid).toEqual({ wood: 0, scrap: 7 });

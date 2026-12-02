@@ -17,10 +17,11 @@ import type { FacilityId, StageDef } from '../data/stages/types';
 import { TOOLS, type ToolTier } from '../data/tools';
 import {
   createDefaultUpgrades,
+  getBaseFortressAutoSpeedMult,
   getBaseHarvestPower,
+  getBaseHarvestYieldMultiplier,
   getBaseHenchmanSpeed,
   getBaseIncomeMultiplier,
-  getBaseMaxCarry,
   getBasePlayerAttackDamage,
   getBasePlayerSpeed,
   getSystematicUpgradeTier,
@@ -52,7 +53,7 @@ import {
   isWorldPosRevealed,
   type FrozenSurvivorState,
 } from './primitive';
-import { consumeItem, getTotalItemCount } from './stack';
+import { consumeItem, getTotalItemCount, stashAllCarried } from './stack';
 import { getEffectiveMaxHp, getEffectiveWarmRadius } from './survival';
 import { computeTechBonuses } from './tech';
 import type {
@@ -125,6 +126,8 @@ function createInitialFacilities(stage: StageDef): Record<FacilityId, FacilitySt
       pendingStone: 0,
       pendingMeat: 0,
       pendingFur: 0,
+      pendingScrap: 0,
+      pendingIce: 0,
       flashTimer: 0,
     };
   }
@@ -360,6 +363,8 @@ export function createInitialState(stage: StageDef = STAGE_1_SNOWLOT): GameState
     raidBannerTimer: 0,
     wildlifeSpawnTimer: 1.8,
     resourceSpeedMult: 1.0,
+    remoteStreamTimer: 8.0,
+    droneCooldown: 0,
     blizzardTimer: 65,
     blizzardActiveTimer: 0,
     goldenCrateTimer: stage.goldenBonus.firstSpawnSec,
@@ -386,7 +391,11 @@ export function hydrateStateFromSave(
 ): GameState {
   const state = createInitialState(stage);
   state.inventory = { ...save.inventory };
-  state.player.carriedStack = [...save.carriedStack];
+  // Fold any legacy backpack items into unified unlimited inventory (zero resource loss, zero double-counting)
+  if (Array.isArray(save.carriedStack) && save.carriedStack.length > 0) {
+    stashAllCarried([...save.carriedStack], state.inventory);
+  }
+  state.player.carriedStack = [];
   state.upgrades = { ...save.upgrades };
   state.unlockedTechIds = [...save.unlockedTechIds];
   state.hqLevel = save.hqLevel;
@@ -498,7 +507,8 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
     schemaVersion: 2,
     activeStageId: state.stage.id,
     inventory: { ...state.inventory },
-    carriedStack: [...state.player.carriedStack],
+    // Inventory is the sole source of truth; player.carriedStack is purely cosmetic
+    carriedStack: [],
     hp: state.player.hp,
     warmth: state.player.warmth,
     upgrades: { ...state.upgrades },
@@ -553,7 +563,7 @@ export function getActiveHeatSources(state: Readonly<GameState>): HeatSource[] {
     },
   ];
 
-  // Built secondary heat sources (e.g. Cooking Hearth)
+  // Built secondary heat sources (e.g. Cooking Hearth, Orbital Beacon)
   for (const def of state.stage.facilities) {
     if (!def.heatRadiusTiles || !state.facilities[def.id]?.built) continue;
     const t = worldToTile(state.grid.origin, def.x, def.y);
@@ -572,11 +582,25 @@ export function getPlayerToolTier(state: Readonly<GameState>): ToolTier {
   return computeTechBonuses(state.unlockedTechIds).toolTier;
 }
 
-export function getPlayerMaxCarry(state: Readonly<GameState>): number {
+export function getPlayerMaxCarry(_state: Readonly<GameState>): number {
+  return Number.POSITIVE_INFINITY;
+}
+
+export function getHarvestYieldMultiplier(state: Readonly<GameState>): number {
   const tech = computeTechBonuses(state.unlockedTechIds);
   const doc = computeDoctrineModifiers(state.empire);
-  return Math.round(
-    (getBaseMaxCarry(state.upgrades.carry) + tech.playerCarryBonus) * doc.carryCapacityMult
+  return getBaseHarvestYieldMultiplier(state.upgrades.carry) * tech.harvestYieldMult * doc.carryCapacityMult;
+}
+
+export function getFortressAutoSpeedMult(state: Readonly<GameState>): number {
+  const tech = computeTechBonuses(state.unlockedTechIds);
+  const hasHearth = Boolean(state.facilities.cooking_hearth?.built);
+  const hasOrbital = Boolean(state.facilities.orbital_beacon?.built);
+  return (
+    getBaseFortressAutoSpeedMult(state.upgrades.carry) *
+    tech.autoGeneratorSpeedMult *
+    (hasHearth ? 1.2 : 1.0) *
+    (hasOrbital ? 1.25 : 1.0)
   );
 }
 
@@ -598,6 +622,7 @@ export function getHarvestPower(state: Readonly<GameState>): number {
   const doc = computeDoctrineModifiers(state.empire);
   const tool = TOOLS[tech.toolTier];
   const fever = getFeverMultipliers(state.fever, doc.bossTimeIncomeMult);
+  const era6FeverBoost = state.hqLevel >= 6 && fever.active ? 1.25 : 1;
   return (
     getBaseHarvestPower(state.upgrades.power) *
     tool.harvestPowerMult *
@@ -605,6 +630,7 @@ export function getHarvestPower(state: Readonly<GameState>): number {
     doc.harvestSpeedMult *
     doc.toolEfficiencyMult *
     fever.harvestMult *
+    era6FeverBoost *
     tech.globalAllBonusMult
   );
 }
@@ -630,25 +656,30 @@ export function getPlayerAttackDamage(state: Readonly<GameState>): number {
   const doc = computeDoctrineModifiers(state.empire);
   const tool = TOOLS[tech.toolTier];
   const fever = getFeverMultipliers(state.fever, doc.bossTimeIncomeMult);
+  const era6FeverBoost = state.hqLevel >= 6 && fever.active ? 1.25 : 1;
   return Math.round(
     (getBasePlayerAttackDamage(state.upgrades.power) + boss.eraAttackBonus + tool.combatDamageBonus) *
       tech.combatDamageMult *
       doc.combatAttackMult *
       fever.combatMult *
+      era6FeverBoost *
       tech.globalAllBonusMult
   );
 }
 
 export function getIncomeMultiplier(state: Readonly<GameState>): number {
   const hasVault = Boolean(state.facilities.gold_vault?.built);
+  const hasNeoExchange = Boolean(state.facilities.neo_stock_exchange?.built);
   const tech = computeTechBonuses(state.unlockedTechIds);
   const doc = computeDoctrineModifiers(state.empire);
   const fever = getFeverMultipliers(state.fever, doc.bossTimeIncomeMult);
+  const era6FeverBoost = state.hqLevel >= 6 && fever.active ? 1.25 : 1;
   return (
-    getBaseIncomeMultiplier(state.upgrades.income, hasVault) *
+    getBaseIncomeMultiplier(state.upgrades.income, hasVault, hasNeoExchange) *
     tech.shopIncomeMult *
     doc.shopIncomeMult *
     fever.incomeMult *
+    era6FeverBoost *
     tech.globalAllBonusMult
   );
 }
@@ -658,9 +689,13 @@ export function getWarmRadius(state: Readonly<GameState>): number {
 }
 
 export function isHqUpgradeReadyToShow(state: Readonly<GameState>): boolean {
-  if (state.hqLevel >= state.stage.hqEras.length) return false;
   if (state.hqLevel === 1) {
     return checkEra2Requirements(state).allMet;
+  }
+  if (state.hqLevel >= state.stage.hqEras.length) {
+    // Era 6 Apex Project: Neo-Empire Crown Monument (playable 30-min climax before Victory!)
+    const hqDef = getStage1HqDef(state.hqLevel);
+    return !state.victoryShown && Object.keys(hqDef.upgradeCost).length > 0;
   }
   return true;
 }
@@ -1106,17 +1141,20 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
     }
   }
 
-  // 4. HQ Era Upgrade (gated by 5-condition Era 2 check in Era 1!)
+  // 4. HQ Era Upgrade / Era 6 Crown Monument
   if (isHqUpgradeReadyToShow(state)) {
     const hqDef = getStage1HqDef(state.hqLevel);
     const rem = getRemainingCost(hqDef.upgradeCost, state.hqPaid);
-    const nextDef = getStage1HqDef((state.hqLevel + 1) as typeof state.hqLevel);
+    const isMonument = state.hqLevel >= state.stage.hqEras.length;
+    const nextDef = isMonument ? hqDef : getStage1HqDef((state.hqLevel + 1) as typeof state.hqLevel);
     for (const [k, need] of Object.entries(rem)) {
       if (typeof need !== 'number' || need <= 0) continue;
       const have = getTotalItemCount(state.inventory, state.player.carriedStack, k as ItemId);
       if (have >= Math.min(need, k === 'cash' ? 20 : 5)) {
         return {
-          label: `👑 時代の夜明け → Era ${nextDef.level} ${nextDef.eraName}`,
+          label: isMonument
+            ? '👑 ネオ帝国王冠モニュメントを建設して完全制覇！'
+            : `👑 時代の夜明け → Era ${nextDef.level} ${nextDef.eraName}`,
           targetX: state.stage.hqPadX,
           targetY: state.stage.hqPadY,
           kind: 'hq',
@@ -1125,7 +1163,7 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
     }
   }
 
-  // 5. Pending cash pile (Era 2+)
+  // 5. Pending cash pile (Era 2-4; Era 5+ auto-collects 100%)
   const bigCashFacility = state.stage.facilities.find(
     (f) => state.facilities[f.id].built && state.facilities[f.id].pendingCash >= 12
   );
@@ -1184,6 +1222,15 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
     const nextDef = getStage1HqDef((state.hqLevel + 1) as typeof state.hqLevel);
     return {
       label: `次の時代へ → Era ${nextDef.level} ${nextDef.eraName}`,
+      targetX: state.stage.hqPadX,
+      targetY: state.stage.hqPadY,
+      kind: 'hq',
+    };
+  }
+
+  if (!state.victoryShown) {
+    return {
+      label: '👑 王冠モニュメントを建設して6時代完全制覇へ！',
       targetX: state.stage.hqPadX,
       targetY: state.stage.hqPadY,
       kind: 'hq',

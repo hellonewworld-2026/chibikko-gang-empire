@@ -1,6 +1,6 @@
 import type { CarryItemId } from '../data/items';
 import type { ToolTier } from '../data/tools';
-import { addCarriedOrStash } from './stack';
+import { addDirectToInventory } from './stack';
 import type { GameState, ObstacleState } from './types';
 
 export interface ObstacleHitResult {
@@ -35,7 +35,7 @@ export function hitObstacle(
   obs: ObstacleState,
   damage: number,
   playerToolTier: ToolTier,
-  maxCarry: number
+  _maxCarry?: number
 ): ObstacleHitResult {
   if (obs.cleared) {
     return {
@@ -79,12 +79,11 @@ export function hitObstacle(
   const profile = state.stage.obstacleProfiles[obs.kind];
   for (const [k, amount] of Object.entries(profile.rewardItems)) {
     if (typeof amount === 'number' && amount > 0) {
-      addCarriedOrStash(
+      addDirectToInventory(
         state.player.carriedStack,
         state.inventory,
         k as CarryItemId,
-        amount,
-        maxCarry
+        amount
       );
     }
   }

@@ -17,9 +17,12 @@ import {
 import { hitObstacle } from './obstacles';
 import {
   addCarriedOrStash,
+  addDirectToInventory,
   consumeItem,
+  COSMETIC_BACKPACK_CAP,
   countItemInStack,
   dropStackFractionOnFaint,
+  getTotalItemCount,
   popItemFromStack,
   stashAllCarried,
 } from './stack';
@@ -27,45 +30,50 @@ import { createInitialState, hydrateStateFromSave, serializeStateToSave } from '
 import { applyDamageToPlayer, getTotalColdResistance, updatePlayerSurvival } from './survival';
 import { canUnlockTech, computeTechBonuses, getEffectiveTechCost, purchaseTech } from './tech';
 
-describe('Multi-resource backpack stack (src/sim/stack.ts)', () => {
-  it('pushes mixed items up to maxCarry and overflows surplus to HQ inventory', () => {
+describe('Unlimited direct-to-inventory carry & cosmetic backpack (src/sim/stack.ts)', () => {
+  it('stores unlimited resources directly into inventory while capping cosmetic backpack display', () => {
     const stack: Array<'wood' | 'scrap' | 'ice'> = [];
     const inv = { wood: 0, stone: 0, meat: 0, fur: 0, scrap: 0, ice: 0, cash: 0 };
 
-    const r1 = addCarriedOrStash(stack, inv, 'wood', 3, 4);
-    const r2 = addCarriedOrStash(stack, inv, 'scrap', 3, 4);
+    addDirectToInventory(stack, inv, 'wood', 50);
+    addDirectToInventory(stack, inv, 'scrap', 80);
 
-    expect(r1).toEqual({ toBack: 3, toStash: 0 });
-    expect(r2).toEqual({ toBack: 1, toStash: 2 });
-    expect(stack).toEqual(['wood', 'wood', 'wood', 'scrap']);
-    expect(inv.scrap).toBe(2);
-    expect(countItemInStack(stack, 'wood')).toBe(3);
+    expect(inv.wood).toBe(50);
+    expect(inv.scrap).toBe(80);
+    expect(getTotalItemCount(inv, stack, 'wood')).toBe(50);
+    expect(getTotalItemCount(inv, stack, 'scrap')).toBe(80);
+    expect(stack.length).toBeLessThanOrEqual(COSMETIC_BACKPACK_CAP);
   });
 
-  it('pops matching item from top of stack and consumes stack before inventory', () => {
+  it('deducts cleanly from SSOT inventory and trims at most one cosmetic token per consumption', () => {
     const stack: Array<'wood' | 'scrap' | 'ice'> = ['wood', 'ice', 'scrap', 'wood'];
-    const inv = { wood: 5, stone: 0, meat: 0, fur: 0, scrap: 2, ice: 0, cash: 50 };
+    const inv = { wood: 5, stone: 0, meat: 0, fur: 0, scrap: 2, ice: 1, cash: 50 };
 
     expect(popItemFromStack(stack, 'ice')).toBe(true);
     expect(stack).toEqual(['wood', 'scrap', 'wood']);
 
     const consumed = consumeItem(stack, inv, 'wood', 3);
     expect(consumed).toBe(3);
-    expect(stack).toEqual(['scrap']);
-    expect(inv.wood).toBe(4);
+    expect(inv.wood).toBe(2);
+    expect(countItemInStack(stack, 'wood')).toBe(1);
   });
 
-  it('stashes all items and drops 50% fraction on faint', () => {
-    const stack: Array<'wood' | 'scrap' | 'ice'> = ['wood', 'wood', 'scrap', 'ice', 'ice', 'scrap'];
-    const dropped = dropStackFractionOnFaint(stack, 0.5);
-    expect(dropped).toHaveLength(3);
-    expect(stack).toHaveLength(3);
-
+  it('keeps helper APIs addCarriedOrStash / stashAllCarried / dropStackFractionOnFaint functional for henchmen', () => {
+    const stack: Array<'wood' | 'scrap' | 'ice'> = [];
     const inv = { wood: 0, stone: 0, meat: 0, fur: 0, scrap: 0, ice: 0, cash: 0 };
-    const moved = stashAllCarried(stack, inv);
+    const r = addCarriedOrStash(stack, inv, 'wood', 3, 4);
+    expect(r).toEqual({ toBack: 3, toStash: 0 });
+    expect(stack).toEqual(['wood', 'wood', 'wood']);
+
+    const henchStack: Array<'wood' | 'scrap' | 'ice'> = ['wood', 'wood', 'scrap', 'ice', 'ice', 'scrap'];
+    const dropped = dropStackFractionOnFaint(henchStack, 0.5);
+    expect(dropped).toHaveLength(3);
+    expect(henchStack).toHaveLength(3);
+
+    const moved = stashAllCarried(henchStack, inv);
     expect(moved.wood).toBe(2);
     expect(moved.scrap).toBe(1);
-    expect(stack).toHaveLength(0);
+    expect(henchStack).toHaveLength(0);
   });
 });
 
@@ -87,16 +95,17 @@ describe('Obstacles & Tool Tier gating (src/sim/obstacles.ts)', () => {
     expect(res.clearedNow).toBe(true);
     expect(snow.cleared).toBe(true);
     expect(state.inventory.cash).toBeGreaterThan(0);
-    expect(state.player.carriedStack.length).toBeGreaterThan(0);
+    expect(state.inventory.wood).toBeGreaterThan(0);
   });
 });
 
 describe('Cold survival & HP drain (src/sim/survival.ts)', () => {
-  it('drains warmth outside warm radius, causes frostbite HP loss, and returns player to HQ on faint', () => {
+  it('drains warmth outside warm radius, causes frostbite HP loss, and returns player to HQ on faint without wiping stored inventory', () => {
     const state = createInitialState();
     // Move player far into Zone 4 extreme cold
     state.player.x = 1850;
     state.player.y = 1350;
+    state.inventory.wood = 25;
     state.player.carriedStack = ['wood', 'wood', 'scrap', 'ice'];
 
     // Simulate until frostbite drains warmth to 0
@@ -112,24 +121,26 @@ describe('Cold survival & HP drain (src/sim/survival.ts)', () => {
       const r = updatePlayerSurvival(state, 0.25);
       if (r.fainted) {
         fainted = true;
-        expect(r.droppedCount).toBe(2);
+        expect(r.droppedCount).toBe(0);
         break;
       }
     }
     expect(fainted).toBe(true);
     expect(state.player.x).toBe(state.stage.playerSpawnX);
     expect(state.player.y).toBe(state.stage.playerSpawnY);
-    expect(state.player.carriedStack).toHaveLength(2);
+    expect(state.player.carriedStack).toHaveLength(0);
+    expect(state.inventory.wood).toBe(25);
     expect(state.player.hp).toBeGreaterThan(0);
   });
 
   it('reduces cold drain and enemy damage with thermal_suit / energy_shield tech', () => {
     const state = createInitialState();
     const baseResist = getTotalColdResistance(state);
-    state.unlockedTechIds.push('thermal_suit', 'energy_shield');
+    state.unlockedTechIds.push('fur_clothing', 'thermal_suit', 'energy_shield');
+    state.facilities.tannery.built = true;
     const highResist = getTotalColdResistance(state);
     expect(highResist).toBeGreaterThan(baseResist);
-    expect(highResist).toBeGreaterThanOrEqual(0.85);
+    expect(highResist).toBeGreaterThanOrEqual(0.75);
 
     const dealt = applyDamageToPlayer(state, 40);
     expect(dealt).toBeLessThan(40);
@@ -158,7 +169,8 @@ describe('Civilization 6-Era Tech Tree (src/sim/tech.ts)', () => {
   it('enforces era and prerequisite gates and unlocks Tool Tier 2 on iron_forging', () => {
     const state = createInitialState();
     state.inventory.wood = 200;
-    state.inventory.cash = 500;
+    state.inventory.stone = 120;
+    state.inventory.cash = 1500;
 
     // Era 1 cannot unlock Era 2 iron_forging
     expect(canUnlockTech('iron_forging', 1, [], state.inventory, []).ok).toBe(false);
@@ -214,23 +226,26 @@ describe('Day/Night Cycle (src/sim/dayNight.ts)', () => {
 });
 
 describe('Save V2 round-trip hydration (src/sim/state.ts)', () => {
-  it('preserves 6-era HQ, 5-path empire, tech tree, obstacles, and carried stack across save/load', () => {
+  it('preserves 6-era HQ, 5-path empire, tech tree, obstacles, and folds legacy carriedStack into inventory', () => {
     const s1 = createInitialState();
     s1.hqLevel = 4;
     s1.inventory.scrap = 33;
     s1.inventory.ice = 12;
-    s1.player.carriedStack = ['wood', 'scrap', 'ice'];
     s1.unlockedTechIds.push('fire_craft', 'iron_forging', 'power_tools');
     s1.obstacles[0].cleared = true;
     chooseDoctrinePerk(s1.empire, 1, 'commerce');
     chooseDoctrinePerk(s1.empire, 2, 'science');
 
     const saved = serializeStateToSave(s1);
-    const s2 = hydrateStateFromSave(saved);
+    // Simulate a legacy save carrying items in carriedStack
+    const legacySaved = { ...saved, carriedStack: ['wood', 'scrap', 'ice'] as Array<'wood' | 'scrap' | 'ice'> };
+    const s2 = hydrateStateFromSave(legacySaved);
 
     expect(s2.hqLevel).toBe(4);
-    expect(s2.inventory.scrap).toBe(33);
-    expect(s2.player.carriedStack).toEqual(['wood', 'scrap', 'ice']);
+    expect(s2.inventory.scrap).toBe(34);
+    expect(s2.inventory.ice).toBe(13);
+    expect(s2.inventory.wood).toBe(1);
+    expect(s2.player.carriedStack).toEqual([]);
     expect(s2.unlockedTechIds).toEqual(['fire_craft', 'iron_forging', 'power_tools']);
     expect(s2.obstacles[0].cleared).toBe(true);
     expect(s2.empire.chosenPerks).toHaveLength(2);

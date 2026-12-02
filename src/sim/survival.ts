@@ -5,7 +5,6 @@ import { computeDoctrineModifiers } from './empire';
 import { getFeverMultipliers } from './fever';
 import { isTileWarm, TILE_SIZE, worldToTile, type HeatSource } from './grid';
 import { BONFIRE_HEAT_TILES, getBonfireHeatIntensity } from './primitive';
-import { dropStackFractionOnFaint } from './stack';
 import { computeTechBonuses } from './tech';
 import type { GameState } from './types';
 
@@ -41,7 +40,7 @@ export function getTotalColdResistance(state: Readonly<GameState>): number {
   const tech = computeTechBonuses(state.unlockedTechIds);
   const doc = computeDoctrineModifiers(state.empire);
   const gearResist = COLD_GEARS[tech.coldGear].coldResist;
-  const tanneryBonus = state.facilities.tannery?.built ? 0.2 : 0;
+  const tanneryBonus = state.facilities.tannery?.built ? 0.15 : 0;
   return Math.min(MAX_COLD_RESIST, gearResist + tech.coldResistBonus + doc.coldResistBonus + tanneryBonus);
 }
 
@@ -140,11 +139,10 @@ export function updatePlayerSurvival(state: GameState, dt: number): SurvivalTick
   }
 
   let fainted = false;
-  let droppedCount = 0;
+  const droppedCount = 0;
   if (p.hp <= 0) {
     fainted = true;
-    const dropped = dropStackFractionOnFaint(p.carriedStack, 0.5);
-    droppedCount = dropped.length;
+    p.carriedStack.length = 0;
     p.x = state.stage.playerSpawnX;
     p.y = state.stage.playerSpawnY;
     p.vx = 0;

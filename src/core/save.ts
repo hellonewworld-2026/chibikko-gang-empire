@@ -11,7 +11,7 @@ export const DEFAULT_STAGE_ID = 'stage1_snowlot';
 
 const BASE_V1_MAX_CARRY = 14;
 const CARRY_PER_UPGRADE = 6;
-const MAX_UPGRADE_LEVEL = 6;
+const MAX_UPGRADE_LEVEL = 8;
 const MAX_SAFE_CARRIED_STACK = 200;
 const DAY_CYCLE_DURATION = 150;
 const DEFAULT_HP = 100;
@@ -75,6 +75,7 @@ const VALID_FACILITY_IDS: readonly FacilityId[] = [
   'lemonade_stand',
   'wood_shed',
   'henchman_1',
+  'scrap_smithy',
   'pizza_stand',
   'turret_west',
   'arcade_corner',
@@ -84,6 +85,15 @@ const VALID_FACILITY_IDS: readonly FacilityId[] = [
   'turret_east',
   'henchman_3',
   'gold_vault',
+  'scrap_recycler',
+  'neon_arcade_plaza',
+  'cryo_extractor',
+  'cryo_refinery',
+  'cyber_data_center',
+  'laser_turret_north',
+  'quantum_fabricator',
+  'neo_stock_exchange',
+  'orbital_beacon',
 ] as const;
 
 const ITEM_ID_SET: ReadonlySet<string> = new Set(VALID_ITEM_IDS);

@@ -8,8 +8,9 @@ import {
 } from '../core/settings';
 import { DOCTRINE_LIST, type DoctrinePerkTier, type EmpirePath } from '../data/doctrines';
 import { getItemDef, type ItemId } from '../data/items';
+import type { EraLevel } from '../data/stages/types';
 import { TECH_TREE } from '../data/techTree';
-import { UPGRADES } from '../data/upgrades';
+import { ERA_UNLOCKED_ABILITIES, UPGRADES } from '../data/upgrades';
 import { spawnCelebrationConfetti, spawnFloatingText } from '../sim/effects';
 import { chooseDoctrinePerk, computeDoctrineModifiers, getEmpireDisplayTitle } from '../sim/empire';
 import { getTotalItemCount } from '../sim/stack';
@@ -164,7 +165,12 @@ export class ModalController {
 
   public openDoctrineModal(tier: DoctrinePerkTier): void {
     const state = this.cb.getState();
-    const eraLabel = tier === 1 ? 'Era 2 到達' : tier === 2 ? 'Era 4 現代化' : 'Era 6 近未来帝国完成';
+    const eraLabel =
+      tier === 1
+        ? 'Era 2 古代時代 到達'
+        : tier === 2
+        ? 'Era 4 近代時代 突入'
+        : 'Era 6 近未来時代 突入';
     this.elDoctrineSubtitle.textContent = `${eraLabel} — 5系統の「帝国のかたち」から発展方針を選べ！街並み・夜間ライト・固有ボーナスが変化します。`;
     this.elDoctrineGrid.innerHTML = '';
 
@@ -271,6 +277,29 @@ export class ModalController {
   private renderUpgradeList(): void {
     const state = this.cb.getState();
     this.elUpgradeList.innerHTML = '';
+
+    // Era 1-6 Progressive Unlocked Capabilities Roadmap Strip
+    const abilityBox = document.createElement('div');
+    abilityBox.className = 'era-abilities-box';
+    const eraRows = ([1, 2, 3, 4, 5, 6] as EraLevel[])
+      .map((era) => {
+        const ab = ERA_UNLOCKED_ABILITIES[era];
+        const unlocked = state.hqLevel >= era;
+        return `
+          <div class="era-ability-chip ${unlocked ? 'era-ability-unlocked' : 'era-ability-locked'}">
+            <span class="era-ab-badge">${unlocked ? '✅' : '🔒'} Era ${era}</span>
+            <span class="era-ab-title">${ab.icon} ${ab.title}</span>
+            <span class="era-ab-desc">${ab.summary}</span>
+          </div>
+        `;
+      })
+      .join('');
+    abilityBox.innerHTML = `
+      <div class="era-abilities-head">🌟 時代ごとに増える特殊能力（現在 Era ${state.hqLevel}/6）</div>
+      <div class="era-abilities-grid">${eraRows}</div>
+    `;
+    this.elUpgradeList.appendChild(abilityBox);
+
     for (const def of UPGRADES) {
       const lvl = state.upgrades[def.key];
       const isMax = lvl >= def.maxLevel;
