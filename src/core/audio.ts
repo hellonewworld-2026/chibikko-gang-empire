@@ -29,9 +29,10 @@ interface WindowWithWebkitAudio {
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private sfxEnabled = true;
+  private sfxVolume = 0.85;
 
   public unlock(): void {
-    if (this.muted) return;
     if (typeof window === 'undefined') return;
     if (!this.ctx) {
       const win = window as unknown as WindowWithWebkitAudio;
@@ -49,6 +50,10 @@ export class SoundEngine {
     }
   }
 
+  public getContext(): AudioContext | null {
+    return this.ctx;
+  }
+
   public toggleMute(): boolean {
     this.muted = !this.muted;
     return this.muted;
@@ -60,6 +65,18 @@ export class SoundEngine {
 
   public isMuted(): boolean {
     return this.muted;
+  }
+
+  public setSfxEnabled(enabled: boolean): void {
+    this.sfxEnabled = enabled;
+  }
+
+  public isSfxEnabled(): boolean {
+    return this.sfxEnabled;
+  }
+
+  public setSfxVolume(volume: number): void {
+    this.sfxVolume = Math.max(0, Math.min(1, volume));
   }
 
   public playById(id: SfxId, comboStep = 0): void {
@@ -127,7 +144,7 @@ export class SoundEngine {
     gainPeak = 0.12,
     delay = 0
   ): void {
-    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    if (this.muted || !this.sfxEnabled || this.sfxVolume <= 0 || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime + delay;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -136,8 +153,9 @@ export class SoundEngine {
     if (endFreq !== freq) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
     }
+    const peak = Math.max(0.0002, gainPeak * this.sfxVolume);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.01);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
@@ -152,7 +170,7 @@ export class SoundEngine {
     gainPeak: number,
     delay = 0
   ): void {
-    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    if (this.muted || !this.sfxEnabled || this.sfxVolume <= 0 || !this.ctx || this.ctx.state !== 'running') return;
     if (
       typeof this.ctx.createBuffer !== 'function' ||
       typeof this.ctx.createBufferSource !== 'function' ||
@@ -178,8 +196,9 @@ export class SoundEngine {
     filter.frequency.setValueAtTime(filterFreq, now);
 
     const gain = this.ctx.createGain();
+    const peak = Math.max(0.0002, gainPeak * this.sfxVolume);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.008);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     src.connect(filter);

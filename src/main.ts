@@ -1,6 +1,8 @@
 import './styles.css';
 import { createSpriteAssetManager } from './core/assets';
 import { sound } from './core/audio';
+import { bgm, resolveBgmTrack } from './core/bgm';
+import { isFullscreenActive, onFullscreenChange, toggleFullscreen } from './core/fullscreen';
 import { InputController } from './core/input';
 import { createGameLoop } from './core/loop';
 import {
@@ -11,7 +13,11 @@ import {
   writeSaveToStorage,
   type StorageLike,
 } from './core/save';
+import { type GameSettings, loadSettings, saveSettings } from './core/settings';
+import { getStage1HqDef } from './data/stages/stage1_snowlot';
 import { GameRenderer } from './render/renderer';
+import { getRescuedPopulation } from './sim/primitive';
+import { getTotalItemCount } from './sim/stack';
 import {
   createInitialState,
   hydrateStateFromSave,
@@ -25,8 +31,21 @@ import { ModalController } from './ui/modals';
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 const elTitleOverlay = document.getElementById('title-overlay')!;
+const elTitleSaveStrip = document.getElementById('title-save-strip')!;
+const elTitleSaveSummary = document.getElementById('title-save-summary')!;
+const elTitleBgmLabel = document.getElementById('title-bgm-label')!;
+const btnContinue = document.getElementById('btn-continue') as HTMLButtonElement;
 const btnStart = document.getElementById('btn-start') as HTMLButtonElement;
+const btnStartLabel = document.getElementById('btn-start-label')!;
 const btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
+const btnTitleMute = document.getElementById('btn-title-mute') as HTMLButtonElement;
+const btnFullscreen = document.getElementById('btn-fullscreen') as HTMLButtonElement;
+const btnTitleFullscreen = document.getElementById('btn-title-fullscreen') as HTMLButtonElement;
+const btnReturnTitle = document.getElementById('btn-return-title') as HTMLButtonElement;
+const btnTitleSettings = document.getElementById('btn-title-settings') as HTMLButtonElement;
+const btnTitleHelp = document.getElementById('btn-title-help') as HTMLButtonElement;
+const elBgmToast = document.getElementById('bgm-toast')!;
+const elBgmToastText = document.getElementById('bgm-toast-text')!;
 
 // Preload Nano-Banana & Blender 2.5D sprite manifest in priority tiers (essential Era 1 first!)
 const assets = createSpriteAssetManager();
@@ -45,43 +64,170 @@ const v3Storage: StorageLike | undefined =
       }
     : undefined;
 
-const loadedSave = loadSaveFromStorage(v3Storage);
-let state: GameState = loadedSave ? hydrateStateFromSave(loadedSave) : createInitialState();
+let settings: GameSettings = loadSettings();
+const initialLoadedSave = loadSaveFromStorage(v3Storage);
+let hasSave = Boolean(initialLoadedSave);
+let state: GameState = initialLoadedSave ? hydrateStateFromSave(initialLoadedSave) : createInitialState();
 let started = false;
 let starting = false;
+let bgmToastTimeout: number | null = null;
 
-const essentialOpeningIds = [
-  `boss_lv${state.hqLevel}`,
-  `hq_era${state.hqLevel}`,
-  'node_fallen_branch',
-  'ally_pochi',
-];
-void assets.loadManifest(essentialOpeningIds);
+function getEssentialOpeningIds(s: Readonly<GameState>): string[] {
+  return [`boss_lv${s.hqLevel}`, `hq_era${s.hqLevel}`, 'node_fallen_branch', 'ally_pochi'];
+}
+
+void assets.loadManifest(getEssentialOpeningIds(state));
 
 const hud = queryHudElements({
   onSelectResourceGuide: (itemId) => {
     state.resourceGuideItemId = state.resourceGuideItemId === itemId ? null : itemId;
-    syncHud(hud, state);
+    syncHud(hud, state, settings);
   },
 });
 const renderer = new GameRenderer();
 
+function applyAudioSettings(): void {
+  sound.setSfxEnabled(settings.sfxEnabled);
+  sound.setSfxVolume(settings.sfxVolume);
+  bgm.setEnabled(settings.bgmEnabled);
+  bgm.setVolume(settings.bgmVolume);
+  syncMuteButtons();
+  syncTitleBgmLabel();
+}
+
+function updateSettings(patch: Partial<GameSettings>): void {
+  settings = { ...settings, ...patch };
+  saveSettings(settings);
+  applyAudioSettings();
+  syncHud(hud, state, settings);
+  modals.syncSettingsControls();
+}
+
 function persistState(): void {
   writeSaveToStorage(serializeStateToSave(state), v3Storage);
+  hasSave = true;
+}
+
+function showBgmToast(titleJa: string): void {
+  if (!started || !settings.showBgmToast || !settings.bgmEnabled || sound.isMuted()) return;
+  elBgmToastText.textContent = titleJa;
+  elBgmToast.classList.remove('hidden');
+  if (bgmToastTimeout !== null) {
+    window.clearTimeout(bgmToastTimeout);
+  }
+  bgmToastTimeout = window.setTimeout(() => {
+    elBgmToast.classList.add('hidden');
+    bgmToastTimeout = null;
+  }, 3200);
+}
+
+function syncTitleBgmLabel(): void {
+  if (sound.isMuted() || !settings.bgmEnabled) {
+    elTitleBgmLabel.textContent = `BGMオフ（${bgm.getTrackTitle()}）`;
+  } else {
+    elTitleBgmLabel.textContent = bgm.getTrackTitle();
+  }
+}
+
+function syncMuteButtons(): void {
+  const isSilent = sound.isMuted() || (!settings.bgmEnabled && !settings.sfxEnabled);
+  const icon = isSilent ? '🔇' : '🔊';
+  btnMute.textContent = icon;
+  btnTitleMute.textContent = icon;
+}
+
+function syncFullscreenButtons(active = isFullscreenActive()): void {
+  btnFullscreen.textContent = active ? '🗗' : '⛶';
+  btnFullscreen.title = active ? '全画面表示を解除' : '全画面表示にする';
+  btnTitleFullscreen.innerHTML = active
+    ? '<span>🗗</span><span class="title-util-lbl">解除</span>'
+    : '<span>⛶</span><span class="title-util-lbl">全画面</span>';
+  modals.syncSettingsControls();
+}
+
+function formatSaveSummary(s: Readonly<GameState>): string {
+  const isEra1 = s.hqLevel === 1;
+  const hqDef = getStage1HqDef(s.hqLevel);
+  const wood = getTotalItemCount(s.inventory, s.player.carriedStack, 'wood');
+  const stone = getTotalItemCount(s.inventory, s.player.carriedStack, 'stone');
+  const pop = getRescuedPopulation(s.primitive);
+  if (isEra1) {
+    return `第${s.primitive.chapter}章・焚き火 Lv.${s.primitive.bonfireLevel} ／ 仲間 ${pop}人 ／ 🪵${wood} 🪨${stone}`;
+  }
+  return `Era ${hqDef.level} ${hqDef.bossRankName} ／ 💵${s.inventory.cash} ／ 仲間 ${s.henchmen.length}人`;
+}
+
+function syncTitleMenu(): void {
+  if (hasSave) {
+    elTitleSaveSummary.textContent = formatSaveSummary(state);
+    elTitleSaveStrip.classList.remove('hidden');
+    btnContinue.classList.remove('hidden');
+    btnStart.classList.remove('title-btn-primary');
+    btnStart.classList.add('title-btn-secondary');
+    btnStartLabel.textContent = 'はじめから';
+  } else {
+    elTitleSaveStrip.classList.add('hidden');
+    btnContinue.classList.add('hidden');
+    btnStart.classList.add('title-btn-primary');
+    btnStart.classList.remove('title-btn-secondary');
+    btnStartLabel.textContent = 'はじめから（冒険スタート）';
+  }
+  syncTitleBgmLabel();
+  syncMuteButtons();
+}
+
+function unlockAndStartAudio(): void {
+  sound.unlock();
+  bgm.ensureRunning();
+  syncTitleBgmLabel();
 }
 
 function resetGameRun(): void {
   clearSaveFromStorage(v3Storage);
+  hasSave = false;
   state = createInitialState();
   modals.closeAll();
-  syncHud(hud, state);
+  syncHud(hud, state, settings);
+  syncTitleMenu();
+  if (!started) {
+    void enterGame();
+  }
+}
+
+function returnToTitle(): void {
+  if (started) {
+    persistState();
+  }
+  started = false;
+  starting = false;
+  modals.closeAll();
+  elBgmToast.classList.add('hidden');
+  elTitleOverlay.classList.remove('hidden');
+  syncTitleMenu();
+  bgm.setTrack('title');
 }
 
 const modals = new ModalController({
   getState: () => state,
+  getSettings: () => settings,
+  isInGame: () => started,
+  onUpdateSettings: updateSettings,
+  onToggleFullscreen: () => {
+    void toggleFullscreen().then(() => {
+      syncFullscreenButtons();
+      resizeCanvas();
+    });
+  },
+  onReturnToTitle: returnToTitle,
   onSave: persistState,
-  onSyncHud: () => syncHud(hud, state),
+  onSyncHud: () => syncHud(hud, state, settings),
   onResetRun: resetGameRun,
+});
+
+bgm.setOnTrackChange((_track, titleJa) => {
+  syncTitleBgmLabel();
+  modals.refreshIfVisible();
+  showBgmToast(titleJa);
 });
 
 const simCallbacks: SimCallbacks = {
@@ -104,50 +250,114 @@ function resizeCanvas(): void {
 }
 
 window.addEventListener('resize', resizeCanvas);
+onFullscreenChange((active) => {
+  syncFullscreenButtons(active);
+  resizeCanvas();
+});
 resizeCanvas();
 
-async function startGame(): Promise<void> {
+async function enterGame(): Promise<void> {
   if (started || starting) return;
   starting = true;
-  sound.unlock();
+  unlockAndStartAudio();
 
-  const needsWait = essentialOpeningIds.some((id) => !assets.getSprite(id));
+  const essentialIds = getEssentialOpeningIds(state);
+  const needsWait = essentialIds.some((id) => !assets.getSprite(id));
   if (needsWait) {
-    const prevLabel = btnStart.textContent;
-    btnStart.disabled = true;
-    btnStart.textContent = '⏳ キャラ・マップ読込中...';
-    await assets.waitForSprites(essentialOpeningIds, 3500);
-    btnStart.disabled = false;
-    btnStart.textContent = prevLabel;
+    const activeBtn = hasSave ? btnContinue : btnStart;
+    const prevHtml = activeBtn.innerHTML;
+    activeBtn.disabled = true;
+    activeBtn.textContent = '⏳ キャラ・マップ読込中...';
+    await assets.waitForSprites(essentialIds, 3500);
+    activeBtn.disabled = false;
+    activeBtn.innerHTML = prevHtml;
   }
 
   started = true;
   starting = false;
   elTitleOverlay.classList.add('hidden');
+  syncHud(hud, state, settings);
+  const track = resolveBgmTrack(true, state, modals.isVictoryModalOpen());
+  bgm.setTrack(track);
+  bgm.ensureRunning();
+  showBgmToast(bgm.getTrackTitle(track));
+
   if (state.empire.pendingDoctrineTier) {
     modals.openDoctrineModal(state.empire.pendingDoctrineTier);
   }
 }
 
-btnStart.addEventListener('click', () => {
-  void startGame();
+// Title Screen Buttons
+btnContinue.addEventListener('click', () => {
+  void enterGame();
 });
 
-btnMute.addEventListener('click', () => {
+btnStart.addEventListener('click', () => {
+  unlockAndStartAudio();
+  if (hasSave) {
+    modals.openResetModal();
+  } else {
+    void enterGame();
+  }
+});
+
+// First interaction anywhere on title screen unlocks Web Audio so Title BGM begins smoothly!
+elTitleOverlay.addEventListener('pointerdown', () => {
+  unlockAndStartAudio();
+});
+
+function handleToggleMute(): void {
+  unlockAndStartAudio();
   const muted = sound.toggleMute();
-  btnMute.textContent = muted ? '🔇' : '🔊';
+  if (muted) {
+    bgm.stop();
+  } else {
+    bgm.ensureRunning();
+  }
+  syncMuteButtons();
+  syncTitleBgmLabel();
+  modals.syncSettingsControls();
+}
+
+btnMute.addEventListener('click', handleToggleMute);
+btnTitleMute.addEventListener('click', handleToggleMute);
+
+function handleToggleFullscreen(): void {
+  unlockAndStartAudio();
+  void toggleFullscreen().then(() => {
+    syncFullscreenButtons();
+    resizeCanvas();
+  });
+}
+
+btnFullscreen.addEventListener('click', handleToggleFullscreen);
+btnTitleFullscreen.addEventListener('click', handleToggleFullscreen);
+
+btnReturnTitle.addEventListener('click', () => {
+  returnToTitle();
+});
+
+btnTitleSettings.addEventListener('click', () => {
+  unlockAndStartAudio();
+  modals.openSettingsModal();
+});
+
+btnTitleHelp.addEventListener('click', () => {
+  unlockAndStartAudio();
+  modals.openHelpModal();
 });
 
 const input = new InputController({
   target: canvas,
   shouldIgnorePointer: () => !started || modals.isAnyModalOpen(),
-  onPointerEngage: () => sound.unlock(),
+  onPointerEngage: () => unlockAndStartAudio(),
   onKeyDown: (code) => {
-    if (
-      !started &&
-      ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(code)
-    ) {
-      startGame();
+    if (code === 'Escape' && modals.isAnyModalOpen()) {
+      modals.closeAll();
+      return;
+    }
+    if (!started && !modals.isAnyModalOpen() && (code === 'Enter' || code === 'Space')) {
+      void enterGame();
     }
   },
 });
@@ -173,8 +383,13 @@ const loop = createGameLoop({
     hudAccum += dt;
     if (hudAccum >= 0.12) {
       hudAccum = 0;
-      syncHud(hud, state);
+      syncHud(hud, state, settings);
       modals.refreshIfVisible();
+
+      const desiredTrack = resolveBgmTrack(started, state, modals.isVictoryModalOpen());
+      if (bgm.getCurrentTrack() !== desiredTrack) {
+        bgm.setTrack(desiredTrack);
+      }
     }
 
     saveAccum += dt;
@@ -184,9 +399,12 @@ const loop = createGameLoop({
     }
   },
   onRender: () => {
-    renderer.render(ctx, viewWidth, viewHeight, state, input.getJoystickVisual(), assets);
+    renderer.render(ctx, viewWidth, viewHeight, state, input.getJoystickVisual(), assets, settings);
   },
 });
 
-syncHud(hud, state);
+applyAudioSettings();
+syncTitleMenu();
+syncFullscreenButtons();
+syncHud(hud, state, settings);
 loop.start();

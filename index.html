@@ -8,6 +8,12 @@
       name="description"
       content="貧乏人から6段階で近未来ネオ・ギャング帝国のトップへ！極寒サバイバル開拓・技術研究・5系統の帝国のかたち分岐を楽しめる2.5Dアーケードアイドル戦略ゲーム。"
     />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@700;800;900&display=swap"
+      rel="stylesheet"
+    />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>🔥</text></svg>" />
   </head>
   <body>
@@ -68,14 +74,20 @@
               <span id="val-daynight-mini">❄️</span>
               <span class="status-caret">▾</span>
             </button>
+            <button id="btn-fullscreen" class="icon-btn icon-btn-sm" type="button" aria-label="全画面表示切替" title="全画面表示切替">
+              ⛶
+            </button>
+            <button id="btn-return-title" class="icon-btn icon-btn-sm" type="button" aria-label="タイトルへ戻る" title="タイトルへ戻る（自動セーブ）">
+              🏠
+            </button>
+            <button id="btn-settings" class="icon-btn icon-btn-sm" type="button" aria-label="設定" title="設定（BGM・表示項目ON/OFF）">
+              ⚙️
+            </button>
             <button id="btn-help" class="icon-btn icon-btn-sm" type="button" aria-label="遊び方・ヘルプ" title="遊び方・ヘルプ">
               ❓
             </button>
             <button id="btn-mute" class="icon-btn icon-btn-sm" type="button" aria-label="サウンド切替" title="サウンド切替">
               🔊
-            </button>
-            <button id="btn-reset" class="icon-btn icon-btn-sm" type="button" aria-label="最初からやり直す" title="最初からやり直す">
-              ↺
             </button>
           </div>
         </header>
@@ -92,6 +104,12 @@
             ❄️ 寒波・凍傷注意！
           </div>
         </div>
+      </div>
+
+      <!-- Subtle BGM Track Toast (slides in briefly on Era / Event music change) -->
+      <div class="bgm-toast hidden" id="bgm-toast" aria-live="polite">
+        <span class="bgm-note">♪</span>
+        <span id="bgm-toast-text">氷河と焚き火の部族（Era 1・原始）</span>
       </div>
 
       <!-- Collapsible Empire Status Popover (hidden by default to keep screen uncluttered) -->
@@ -164,32 +182,188 @@
         </div>
       </section>
 
-      <!-- Title Overlay with Nano-Banana Key Art -->
-      <section class="title-overlay" id="title-overlay">
-        <div class="title-card title-card-rich">
-          <div class="title-keyart-wrap">
-            <img
-              src="./assets/sprites/ui/ui_title_keyart.jpg"
-              alt="ちびっこギャング帝国 キーアート"
-              class="title-keyart-img"
-            />
-            <div class="title-keyart-scrim"></div>
-            <div class="title-kicker">CIVILIZATION × ARCADE-IDLE TURF BUILDER</div>
-            <h1>ちびっこギャング帝国</h1>
+      <!-- Authentic Full-Bleed Console Title Screen -->
+      <section class="title-screen" id="title-overlay" aria-label="タイトル画面">
+        <div class="title-bg-stage" aria-hidden="true">
+          <img
+            src="./assets/sprites/ui/ui_title_keyart.jpg"
+            alt=""
+            class="title-bg-art"
+          />
+          <div class="title-bg-vignette"></div>
+          <div class="title-snow-layer"></div>
+        </div>
+
+        <!-- Title Top Utility Bar -->
+        <div class="title-topbar">
+          <div class="title-bgm-chip" id="title-bgm-chip">
+            <span class="title-bgm-ico">♪</span>
+            <span id="title-bgm-label">帝国の夜明け（タイトル）</span>
           </div>
-          <p class="title-lead">
-            極寒の空き地に<strong>貧乏人・原始装備</strong>で降り立ったちびっこ親分。<br />
-            寒さと外周の強敵を乗り越え、<strong>原始→近未来の6時代</strong>へ文明を進化させ、<br />
-            <strong>5系統の帝国のかたち</strong>から自分だけのネオ帝国を築き上げろ！
-          </p>
-          <div class="title-steps">
-            <div class="step-chip"><span>🪨→🚀</span>6時代 文明進化</div>
-            <div class="step-chip"><span>🥶</span>極寒サバイバル開拓</div>
-            <div class="step-chip"><span>🏛️</span>5系統 帝国ビルド</div>
+          <div class="title-top-actions">
+            <button id="btn-title-fullscreen" class="title-util-btn" type="button" title="全画面表示切替">
+              <span>⛶</span><span class="title-util-lbl">全画面</span>
+            </button>
+            <button id="btn-title-help" class="title-util-btn" type="button" title="遊び方・ヘルプ">
+              <span>❓</span><span class="title-util-lbl">遊び方</span>
+            </button>
+            <button id="btn-title-settings" class="title-util-btn" type="button" title="設定">
+              <span>⚙️</span><span class="title-util-lbl">設定</span>
+            </button>
+            <button id="btn-title-mute" class="title-util-btn title-util-icon-only" type="button" aria-label="サウンド切替" title="サウンド切替">
+              🔊
+            </button>
           </div>
-          <button id="btn-start" class="start-btn" type="button">
-            ▶ 貧乏人から帝国を築く！
-          </button>
+        </div>
+
+        <!-- Sculpted Hero Title Emblem (floats cleanly above characters in starry sky) -->
+        <header class="title-hero-brand">
+          <div class="title-era-ribbon">ERA 1 原始サバイバル ── ERA 6 近未来ネオ帝国</div>
+          <h1 class="title-emblem-main">ちびっこギャング帝国</h1>
+          <p class="title-emblem-sub">極寒の焚き火から、6時代と5系統の帝国を築き上げろ</p>
+        </header>
+
+        <!-- Bottom Console Command Dock (Continue / New Game) -->
+        <div class="title-menu-dock">
+          <div class="title-save-strip hidden" id="title-save-strip">
+            <span class="save-dot">💾</span>
+            <span id="title-save-summary">セーブデータあり</span>
+          </div>
+
+          <div class="title-cmd-group">
+            <button id="btn-continue" class="title-btn-primary hidden" type="button">
+              <span class="title-btn-ico">▶</span>
+              <span>つづきから</span>
+            </button>
+            <button id="btn-start" class="title-btn-primary" type="button">
+              <span class="title-btn-ico">🔥</span>
+              <span id="btn-start-label">はじめから（冒険スタート）</span>
+            </button>
+          </div>
+
+          <div class="title-footer-meta">
+            <span>🪵 採集・狩猟</span>
+            <span>🔥 焚き火防衛</span>
+            <span>🔬 文明研究</span>
+            <span>🏛️ 5系統帝国</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Settings & Options Modal (accessible from Title & In-Game) -->
+      <section class="modal-backdrop hidden" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="modal-card modal-wide settings-card">
+          <div class="modal-header">
+            <div>
+              <h2 id="settings-title">⚙️ 設定・表示オプション</h2>
+              <p class="modal-sub">BGM・効果音・画面表示のオン／オフや全画面表示をいつでも変更できます。</p>
+            </div>
+            <button id="btn-close-settings" class="close-btn" type="button" aria-label="閉じる">✕</button>
+          </div>
+
+          <div class="settings-section">
+            <h3 class="settings-section-title">🎵 サウンド・時代BGM</h3>
+            <div class="settings-now-playing">
+              <span>再生中</span>
+              <strong id="settings-bgm-now">♪ 帝国の夜明け（タイトル）</strong>
+            </div>
+
+            <label class="setting-toggle-row">
+              <div>
+                <div class="setting-label">時代・イベントBGM</div>
+                <div class="setting-desc">原始〜近未来の6時代・寒波・襲撃・ボスタイムごとに曲が変わります</div>
+              </div>
+              <input id="opt-bgm-enabled" type="checkbox" class="toggle-switch" checked />
+            </label>
+
+            <div class="setting-slider-row">
+              <span>BGM音量</span>
+              <input id="opt-bgm-volume" type="range" min="0" max="100" value="55" />
+              <span id="val-bgm-volume" class="slider-val">55%</span>
+            </div>
+
+            <label class="setting-toggle-row">
+              <div>
+                <div class="setting-label">効果音（SE）</div>
+                <div class="setting-desc">伐採・採掘・建設・戦闘・ランクアップなどのサウンド</div>
+              </div>
+              <input id="opt-sfx-enabled" type="checkbox" class="toggle-switch" checked />
+            </label>
+
+            <div class="setting-slider-row">
+              <span>効果音音量</span>
+              <input id="opt-sfx-volume" type="range" min="0" max="100" value="85" />
+              <span id="val-sfx-volume" class="slider-val">85%</span>
+            </div>
+
+            <label class="setting-toggle-row">
+              <div>
+                <div class="setting-label">BGM切替時の曲名通知</div>
+                <div class="setting-desc">時代進化やイベント発生時に曲名トーストを表示します</div>
+              </div>
+              <input id="opt-bgm-toast" type="checkbox" class="toggle-switch" checked />
+            </label>
+          </div>
+
+          <div class="settings-section">
+            <h3 class="settings-section-title">👁️ 画面・表示項目のオン／オフ</h3>
+            <label class="setting-toggle-row">
+              <div>
+                <div class="setting-label">次の作業ガイドバナー</div>
+                <div class="setting-desc">画面上部の「次にやること」案内バーを表示</div>
+              </div>
+              <input id="opt-mission-banner" type="checkbox" class="toggle-switch" checked />
+            </label>
+
+            <label class="setting-toggle-row">
+              <div>
+                <div class="setting-label">操作ヒントバー</div>
+                <div class="setting-desc">画面下部の操作方法ガイドを表示</div>
+              </div>
+              <input id="opt-controls-hint" type="checkbox" class="toggle-switch" checked />
+            </label>
+
+            <label class="setting-toggle-row">
+              <div>
+                <div class="setting-label">獲得・ダメージ数値ポップアップ</div>
+                <div class="setting-desc">＋1素材やダメージなどの浮遊テキストを表示</div>
+              </div>
+              <input id="opt-floating-text" type="checkbox" class="toggle-switch" checked />
+            </label>
+
+            <label class="setting-toggle-row">
+              <div>
+                <div class="setting-label">雪・パーティクル演出</div>
+                <div class="setting-desc">降雪・焚き火の火の粉・紙吹雪エフェクト（オフで軽量化）</div>
+              </div>
+              <input id="opt-particles" type="checkbox" class="toggle-switch" checked />
+            </label>
+
+            <label class="setting-toggle-row">
+              <div>
+                <div class="setting-label">画面揺れ演出</div>
+                <div class="setting-desc">攻撃・建設完了時のシェイク演出</div>
+              </div>
+              <input id="opt-screen-shake" type="checkbox" class="toggle-switch" checked />
+            </label>
+          </div>
+
+          <div class="settings-section">
+            <h3 class="settings-section-title">🖥️ システム・メニュー</h3>
+            <div class="settings-action-grid">
+              <button id="btn-settings-fullscreen" class="secondary-btn settings-sys-btn" type="button">
+                ⛶ 全画面表示を切り替え
+              </button>
+              <button id="btn-settings-title" class="secondary-btn settings-sys-btn" type="button">
+                🏠 タイトル画面へ戻る
+              </button>
+              <button id="btn-reset" class="danger-outline-btn settings-sys-btn" type="button">
+                ↺ セーブデータを消去して最初から
+              </button>
+            </div>
+          </div>
+
+          <button id="btn-close-settings-bottom" class="start-btn" type="button">閉じる</button>
         </div>
       </section>
 
@@ -209,15 +383,15 @@
         </div>
       </section>
 
-      <!-- Reset Confirm Modal -->
+      <!-- Reset / New Game Confirm Modal -->
       <section class="modal-backdrop hidden" id="reset-modal" role="dialog" aria-modal="true" aria-labelledby="reset-title">
         <div class="modal-card victory-card">
-          <h2 id="reset-title">最初からやり直しますか？</h2>
+          <h2 id="reset-title">はじめからやり直しますか？</h2>
           <p class="modal-sub" style="margin: 8px 0 18px;">
-            現在のセーブデータを消去して、Era 1（原始・極寒時代）から別の帝国ルートに挑戦します。
+            現在のセーブデータを消去して、Era 1（原始・極寒時代）から新しく帝国を築きます。
           </p>
           <div class="victory-actions">
-            <button id="btn-confirm-reset" class="start-btn" type="button">最初からやり直す</button>
+            <button id="btn-confirm-reset" class="start-btn" type="button">セーブを消してはじめから</button>
             <button id="btn-cancel-reset" class="secondary-btn" type="button">キャンセル</button>
           </div>
         </div>
@@ -280,7 +454,7 @@
               </div>
             </div>
           </div>
-          <button id="btn-close-help-bottom" class="start-btn" type="button">ゲームに戻る</button>
+          <button id="btn-close-help-bottom" class="start-btn" type="button">閉じる</button>
         </div>
       </section>
     </main>

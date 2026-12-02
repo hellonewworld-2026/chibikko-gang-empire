@@ -1,4 +1,7 @@
 import { sound } from '../core/audio';
+import { bgm } from '../core/bgm';
+import { isFullscreenActive } from '../core/fullscreen';
+import type { GameSettings } from '../core/settings';
 import { DOCTRINE_LIST, type DoctrinePerkTier, type EmpirePath } from '../data/doctrines';
 import { getItemDef, type ItemId } from '../data/items';
 import { TECH_TREE } from '../data/techTree';
@@ -12,6 +15,11 @@ import type { GameState } from '../sim/types';
 
 export interface ModalCallbacks {
   getState: () => GameState;
+  getSettings: () => GameSettings;
+  isInGame: () => boolean;
+  onUpdateSettings: (patch: Partial<GameSettings>) => void;
+  onToggleFullscreen: () => void;
+  onReturnToTitle: () => void;
   onSave: () => void;
   onSyncHud: () => void;
   onResetRun: () => void;
@@ -35,10 +43,28 @@ export class ModalController {
   private readonly elVictoryStats = document.getElementById('victory-stats')!;
   private readonly elResetModal = document.getElementById('reset-modal')!;
   private readonly elHelpModal = document.getElementById('help-modal')!;
+  private readonly elSettingsModal = document.getElementById('settings-modal')!;
+
+  private readonly elSettingsBgmNow = document.getElementById('settings-bgm-now')!;
+  private readonly optBgmEnabled = document.getElementById('opt-bgm-enabled') as HTMLInputElement;
+  private readonly optBgmVolume = document.getElementById('opt-bgm-volume') as HTMLInputElement;
+  private readonly valBgmVolume = document.getElementById('val-bgm-volume')!;
+  private readonly optSfxEnabled = document.getElementById('opt-sfx-enabled') as HTMLInputElement;
+  private readonly optSfxVolume = document.getElementById('opt-sfx-volume') as HTMLInputElement;
+  private readonly valSfxVolume = document.getElementById('val-sfx-volume')!;
+  private readonly optBgmToast = document.getElementById('opt-bgm-toast') as HTMLInputElement;
+  private readonly optMissionBanner = document.getElementById('opt-mission-banner') as HTMLInputElement;
+  private readonly optControlsHint = document.getElementById('opt-controls-hint') as HTMLInputElement;
+  private readonly optFloatingText = document.getElementById('opt-floating-text') as HTMLInputElement;
+  private readonly optParticles = document.getElementById('opt-particles') as HTMLInputElement;
+  private readonly optScreenShake = document.getElementById('opt-screen-shake') as HTMLInputElement;
+  private readonly btnSettingsFullscreen = document.getElementById('btn-settings-fullscreen') as HTMLButtonElement;
+  private readonly btnSettingsTitle = document.getElementById('btn-settings-title') as HTMLButtonElement;
 
   public constructor(cb: ModalCallbacks) {
     this.cb = cb;
     this.bindEvents();
+    this.syncSettingsControls();
   }
 
   public isAnyModalOpen(): boolean {
@@ -47,8 +73,13 @@ export class ModalController {
       !this.elDoctrineModal.classList.contains('hidden') ||
       !this.elVictoryModal.classList.contains('hidden') ||
       !this.elResetModal.classList.contains('hidden') ||
-      !this.elHelpModal.classList.contains('hidden')
+      !this.elHelpModal.classList.contains('hidden') ||
+      !this.elSettingsModal.classList.contains('hidden')
     );
+  }
+
+  public isVictoryModalOpen(): boolean {
+    return !this.elVictoryModal.classList.contains('hidden');
   }
 
   public openUpgradeModal(tab: 'upgrades' | 'tech' = 'upgrades'): void {
@@ -58,9 +89,61 @@ export class ModalController {
     this.elUpgradeModal.classList.remove('hidden');
   }
 
+  public openSettingsModal(): void {
+    sound.unlock();
+    this.syncSettingsControls();
+    this.elSettingsModal.classList.remove('hidden');
+  }
+
+  public openHelpModal(): void {
+    sound.unlock();
+    this.elHelpModal.classList.remove('hidden');
+  }
+
+  public openResetModal(): void {
+    this.elResetModal.classList.remove('hidden');
+  }
+
+  public syncSettingsControls(): void {
+    const s = this.cb.getSettings();
+    this.optBgmEnabled.checked = s.bgmEnabled;
+    const bgmPct = Math.round(s.bgmVolume * 100);
+    this.optBgmVolume.value = String(bgmPct);
+    this.valBgmVolume.textContent = `${bgmPct}%`;
+
+    this.optSfxEnabled.checked = s.sfxEnabled;
+    const sfxPct = Math.round(s.sfxVolume * 100);
+    this.optSfxVolume.value = String(sfxPct);
+    this.valSfxVolume.textContent = `${sfxPct}%`;
+
+    this.optBgmToast.checked = s.showBgmToast;
+    this.optMissionBanner.checked = s.showMissionBanner;
+    this.optControlsHint.checked = s.showControlsHint;
+    this.optFloatingText.checked = s.showFloatingText;
+    this.optParticles.checked = s.showParticles;
+    this.optScreenShake.checked = s.screenShake;
+
+    const mutedOrOff = sound.isMuted() || !s.bgmEnabled;
+    this.elSettingsBgmNow.textContent = mutedOrOff
+      ? `🔇 オフ（${bgm.getTrackTitle()}）`
+      : `♪ ${bgm.getTrackTitle()}`;
+
+    this.btnSettingsFullscreen.textContent = isFullscreenActive()
+      ? '🗗 全画面表示を解除'
+      : '⛶ 全画面表示にする';
+    this.btnSettingsTitle.classList.toggle('hidden', !this.cb.isInGame());
+  }
+
   public refreshIfVisible(): void {
     if (!this.elUpgradeModal.classList.contains('hidden')) {
       this.refreshUpgradeModal();
+    }
+    if (!this.elSettingsModal.classList.contains('hidden')) {
+      const s = this.cb.getSettings();
+      const mutedOrOff = sound.isMuted() || !s.bgmEnabled;
+      this.elSettingsBgmNow.textContent = mutedOrOff
+        ? `🔇 オフ（${bgm.getTrackTitle()}）`
+        : `♪ ${bgm.getTrackTitle()}`;
     }
   }
 
@@ -133,6 +216,7 @@ export class ModalController {
     this.elVictoryModal.classList.add('hidden');
     this.elResetModal.classList.add('hidden');
     this.elHelpModal.classList.add('hidden');
+    this.elSettingsModal.classList.add('hidden');
   }
 
   private selectDoctrine(tier: DoctrinePerkTier, path: EmpirePath): void {
@@ -306,9 +390,67 @@ export class ModalController {
       this.refreshUpgradeModal();
     });
 
-    document.getElementById('btn-help')!.addEventListener('click', () => {
+    document.getElementById('btn-settings')!.addEventListener('click', () => {
+      this.openSettingsModal();
+    });
+    document.getElementById('btn-close-settings')!.addEventListener('click', () => {
+      this.elSettingsModal.classList.add('hidden');
+    });
+    document.getElementById('btn-close-settings-bottom')!.addEventListener('click', () => {
+      this.elSettingsModal.classList.add('hidden');
+    });
+    this.elSettingsModal.addEventListener('click', (e) => {
+      if (e.target === this.elSettingsModal) this.elSettingsModal.classList.add('hidden');
+    });
+
+    this.optBgmEnabled.addEventListener('change', () => {
       sound.unlock();
-      this.elHelpModal.classList.remove('hidden');
+      this.cb.onUpdateSettings({ bgmEnabled: this.optBgmEnabled.checked });
+      if (this.optBgmEnabled.checked) bgm.ensureRunning();
+    });
+    this.optBgmVolume.addEventListener('input', () => {
+      const vol = Number(this.optBgmVolume.value) / 100;
+      this.valBgmVolume.textContent = `${Math.round(vol * 100)}%`;
+      this.cb.onUpdateSettings({ bgmVolume: vol });
+    });
+    this.optSfxEnabled.addEventListener('change', () => {
+      sound.unlock();
+      this.cb.onUpdateSettings({ sfxEnabled: this.optSfxEnabled.checked });
+      if (this.optSfxEnabled.checked) sound.playCash();
+    });
+    this.optSfxVolume.addEventListener('input', () => {
+      const vol = Number(this.optSfxVolume.value) / 100;
+      this.valSfxVolume.textContent = `${Math.round(vol * 100)}%`;
+      this.cb.onUpdateSettings({ sfxVolume: vol });
+    });
+    this.optBgmToast.addEventListener('change', () => {
+      this.cb.onUpdateSettings({ showBgmToast: this.optBgmToast.checked });
+    });
+    this.optMissionBanner.addEventListener('change', () => {
+      this.cb.onUpdateSettings({ showMissionBanner: this.optMissionBanner.checked });
+    });
+    this.optControlsHint.addEventListener('change', () => {
+      this.cb.onUpdateSettings({ showControlsHint: this.optControlsHint.checked });
+    });
+    this.optFloatingText.addEventListener('change', () => {
+      this.cb.onUpdateSettings({ showFloatingText: this.optFloatingText.checked });
+    });
+    this.optParticles.addEventListener('change', () => {
+      this.cb.onUpdateSettings({ showParticles: this.optParticles.checked });
+    });
+    this.optScreenShake.addEventListener('change', () => {
+      this.cb.onUpdateSettings({ screenShake: this.optScreenShake.checked });
+    });
+
+    this.btnSettingsFullscreen.addEventListener('click', () => {
+      this.cb.onToggleFullscreen();
+    });
+    this.btnSettingsTitle.addEventListener('click', () => {
+      this.cb.onReturnToTitle();
+    });
+
+    document.getElementById('btn-help')!.addEventListener('click', () => {
+      this.openHelpModal();
     });
     document.getElementById('btn-close-help')!.addEventListener('click', () => {
       this.elHelpModal.classList.add('hidden');
@@ -321,6 +463,7 @@ export class ModalController {
     });
 
     document.getElementById('btn-reset')!.addEventListener('click', () => {
+      this.elSettingsModal.classList.add('hidden');
       this.elResetModal.classList.remove('hidden');
     });
     document.getElementById('btn-confirm-reset')!.addEventListener('click', () => {
