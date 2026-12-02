@@ -899,7 +899,7 @@ function hitResourceNode(
       const idx = state.nodes.indexOf(node);
       if (idx >= 0) state.nodes.splice(idx, 1);
     } else {
-      node.respawnTimer = Math.max(12, prof.respawnSec * doc.nodeRespawnMult);
+      node.respawnTimer = Math.max(2.5, prof.respawnSec * doc.nodeRespawnMult);
       node.hp = node.maxHp;
     }
   } else if (byPlayer) {
@@ -915,11 +915,12 @@ function hitResourceNode(
 }
 
 function updateResourceNodesAndObstacles(state: GameState, dt: number): void {
+  const speedMult = Math.max(0.25, state.resourceSpeedMult || 1.0);
   for (const n of state.nodes) {
     if (n.hitShake > 0) n.hitShake = Math.max(0, n.hitShake - dt * 6);
     if (n.lockedWarnTimer > 0) n.lockedWarnTimer = Math.max(0, n.lockedWarnTimer - dt);
     if (n.respawnTimer > 0) {
-      n.respawnTimer -= dt;
+      n.respawnTimer -= dt * speedMult;
       if (n.respawnTimer <= 0) {
         n.respawnTimer = 0;
         n.hp = n.maxHp;
@@ -938,6 +939,7 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
   const incomeMult = getIncomeMultiplier(state);
   const tech = computeTechBonuses(state.unlockedTechIds);
   const doc = computeDoctrineModifiers(state.empire);
+  const speedMult = Math.max(0.25, state.resourceSpeedMult || 1.0);
 
   for (const def of state.stage.facilities) {
     const fs = state.facilities[def.id];
@@ -969,17 +971,17 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
       }
     } else if (def.kind === 'generator') {
       const hearthMult = state.facilities.cooking_hearth?.built ? 1.22 : 1.0;
-      fs.cycleTimer += dt * hearthMult;
+      fs.cycleTimer += dt * hearthMult * speedMult;
       const cycle = def.cycleTime ?? 4.5;
       if (fs.cycleTimer >= cycle) {
         fs.cycleTimer -= cycle;
         if (def.woodPerCycle) {
           const produced = Math.max(1, Math.round(def.woodPerCycle * doc.generatorYieldMult));
-          fs.pendingWood = Math.min(50, fs.pendingWood + produced);
+          fs.pendingWood = Math.min(60, fs.pendingWood + produced);
         }
         if (def.stonePerCycle) {
           const produced = Math.max(1, Math.round(def.stonePerCycle * doc.generatorYieldMult));
-          fs.pendingStone = Math.min(50, fs.pendingStone + produced);
+          fs.pendingStone = Math.min(60, fs.pendingStone + produced);
         }
         if (def.meatPerCycle) {
           const produced = Math.max(1, Math.round(def.meatPerCycle * doc.generatorYieldMult));

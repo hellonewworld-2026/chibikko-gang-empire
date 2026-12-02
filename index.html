@@ -223,11 +223,21 @@
           <p class="title-emblem-sub">極寒の焚き火から、6時代と5系統の帝国を築き上げろ</p>
         </header>
 
-        <!-- Bottom Console Command Dock (Continue / New Game) -->
+        <!-- Bottom Console Command Dock (Resource Speed + Continue / New Game) -->
         <div class="title-menu-dock">
           <div class="title-save-strip hidden" id="title-save-strip">
             <span class="save-dot">💾</span>
             <span id="title-save-summary">セーブデータあり</span>
+          </div>
+
+          <div class="title-speed-row" role="group" aria-label="資源の発生速度">
+            <span class="title-speed-label">🪵 資源の発生速度</span>
+            <div class="speed-pills" id="title-speed-pills">
+              <button type="button" class="speed-pill" data-speed="slow">🐢 じっくり</button>
+              <button type="button" class="speed-pill speed-active" data-speed="normal">⚖️ ふつう</button>
+              <button type="button" class="speed-pill" data-speed="fast">⚡ サクサク</button>
+              <button type="button" class="speed-pill" data-speed="turbo">🚀 爆速</button>
+            </div>
           </div>
 
           <div class="title-cmd-group">
@@ -256,9 +266,20 @@
           <div class="modal-header">
             <div>
               <h2 id="settings-title">⚙️ 設定・表示オプション</h2>
-              <p class="modal-sub">BGM・効果音・画面表示のオン／オフや全画面表示をいつでも変更できます。</p>
+              <p class="modal-sub">資源の発生速度・BGM・効果音・画面表示のオン／オフをいつでも変更できます。</p>
             </div>
             <button id="btn-close-settings" class="close-btn" type="button" aria-label="閉じる">✕</button>
+          </div>
+
+          <div class="settings-section">
+            <h3 class="settings-section-title">🪵 資源の発生速度（リスポーン＆自動生産）</h3>
+            <div class="speed-pills speed-pills-light" id="settings-speed-pills">
+              <button type="button" class="speed-pill" data-speed="slow">🐢 じっくり</button>
+              <button type="button" class="speed-pill speed-active" data-speed="normal">⚖️ ふつう</button>
+              <button type="button" class="speed-pill" data-speed="fast">⚡ サクサク</button>
+              <button type="button" class="speed-pill" data-speed="turbo">🚀 爆速</button>
+            </div>
+            <div class="setting-desc" id="settings-speed-desc">標準バランス（1.0×）— 木材・石材・施設生産・野生動物の発生速度を変更します</div>
           </div>
 
           <div class="settings-section">

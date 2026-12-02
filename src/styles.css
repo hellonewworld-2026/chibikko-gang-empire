@@ -1736,4 +1736,92 @@ button.pill:active {
   }
 }
 
+/* =====================================================================
+ * Resource Speed Segmented Selector (Title Screen & Settings)
+ * ===================================================================== */
+.title-speed-row {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.title-speed-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fde68a;
+}
+
+.speed-pills {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.speed-pill {
+  padding: 6px 4px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(255, 244, 214, 0.24);
+  background: rgba(15, 23, 42, 0.62);
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.speed-pill:hover {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: rgba(30, 41, 59, 0.85);
+}
+
+.speed-pill.speed-active {
+  background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
+  border-color: #fef08a;
+  color: #451a03;
+  box-shadow: 0 2px 0 #92400e;
+}
+
+.speed-pills-light .speed-pill {
+  background: #fffbeb;
+  border-color: #d6b685;
+  color: #573619;
+  padding: 8px 4px;
+  font-size: 12px;
+}
+
+.speed-pills-light .speed-pill:hover {
+  background: #fef3c7;
+}
+
+.speed-pills-light .speed-pill.speed-active {
+  background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
+  border-color: #92400e;
+  color: #451a03;
+}
+
+@media (min-width: 640px) {
+  .title-speed-row {
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .title-speed-label {
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .speed-pill {
+    font-size: 10.5px;
+    padding: 6px 2px;
+  }
+}
+
+
 

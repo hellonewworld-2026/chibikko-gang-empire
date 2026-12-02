@@ -135,7 +135,7 @@ export function buildDefaultSectors(hqTileX: number, hqTileY: number): SectorDef
       rect: { tx: cx + 3, ty: cy - 2, w: 3, h: 5 },
       padTileX: cx + 3,
       padTileY: cy,
-      baseCost: { wood: 18 },
+      baseCost: { wood: 12 },
     },
     {
       id: 'sec_r1_w',
@@ -144,7 +144,7 @@ export function buildDefaultSectors(hqTileX: number, hqTileY: number): SectorDef
       rect: { tx: cx - 5, ty: cy - 2, w: 3, h: 5 },
       padTileX: cx - 3,
       padTileY: cy,
-      baseCost: { wood: 18 },
+      baseCost: { wood: 12 },
     },
     {
       id: 'sec_r1_n',
@@ -153,7 +153,7 @@ export function buildDefaultSectors(hqTileX: number, hqTileY: number): SectorDef
       rect: { tx: cx - 2, ty: cy - 5, w: 5, h: 3 },
       padTileX: cx,
       padTileY: cy - 3,
-      baseCost: { wood: 20 },
+      baseCost: { wood: 14 },
     },
     {
       id: 'sec_r1_s',
@@ -162,7 +162,7 @@ export function buildDefaultSectors(hqTileX: number, hqTileY: number): SectorDef
       rect: { tx: cx - 2, ty: cy + 3, w: 5, h: 3 },
       padTileX: cx,
       padTileY: cy + 3,
-      baseCost: { wood: 20 },
+      baseCost: { wood: 14 },
     },
 
     // Ring 1 — 4 corner 3x3 sectors

@@ -1,7 +1,11 @@
 import { sound } from '../core/audio';
 import { bgm } from '../core/bgm';
 import { isFullscreenActive } from '../core/fullscreen';
-import type { GameSettings } from '../core/settings';
+import {
+  type GameSettings,
+  RESOURCE_SPEED_OPTIONS,
+  type ResourceSpeedPreset,
+} from '../core/settings';
 import { DOCTRINE_LIST, type DoctrinePerkTier, type EmpirePath } from '../data/doctrines';
 import { getItemDef, type ItemId } from '../data/items';
 import { TECH_TREE } from '../data/techTree';
@@ -45,6 +49,8 @@ export class ModalController {
   private readonly elHelpModal = document.getElementById('help-modal')!;
   private readonly elSettingsModal = document.getElementById('settings-modal')!;
 
+  private readonly elSettingsSpeedPills = document.getElementById('settings-speed-pills')!;
+  private readonly elSettingsSpeedDesc = document.getElementById('settings-speed-desc')!;
   private readonly elSettingsBgmNow = document.getElementById('settings-bgm-now')!;
   private readonly optBgmEnabled = document.getElementById('opt-bgm-enabled') as HTMLInputElement;
   private readonly optBgmVolume = document.getElementById('opt-bgm-volume') as HTMLInputElement;
@@ -106,6 +112,15 @@ export class ModalController {
 
   public syncSettingsControls(): void {
     const s = this.cb.getSettings();
+    const speedButtons = this.elSettingsSpeedPills.querySelectorAll<HTMLButtonElement>('[data-speed]');
+    for (const btn of speedButtons) {
+      const active = btn.dataset.speed === s.resourceSpeed;
+      btn.classList.toggle('speed-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+    const speedOpt = RESOURCE_SPEED_OPTIONS.find((o) => o.id === s.resourceSpeed) ?? RESOURCE_SPEED_OPTIONS[1];
+    this.elSettingsSpeedDesc.textContent = `${speedOpt.desc} — 木材・石材・施設生産・野生動物の発生速度に即時反映されます`;
+
     this.optBgmEnabled.checked = s.bgmEnabled;
     const bgmPct = Math.round(s.bgmVolume * 100);
     this.optBgmVolume.value = String(bgmPct);
@@ -389,6 +404,17 @@ export class ModalController {
       this.activeTab = 'tech';
       this.refreshUpgradeModal();
     });
+
+    for (const btn of this.elSettingsSpeedPills.querySelectorAll<HTMLButtonElement>('[data-speed]')) {
+      btn.addEventListener('click', () => {
+        sound.unlock();
+        const speed = btn.dataset.speed as ResourceSpeedPreset | undefined;
+        if (speed) {
+          this.cb.onUpdateSettings({ resourceSpeed: speed });
+          sound.playCash();
+        }
+      });
+    }
 
     document.getElementById('btn-settings')!.addEventListener('click', () => {
       this.openSettingsModal();

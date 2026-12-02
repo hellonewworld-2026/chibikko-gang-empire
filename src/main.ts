@@ -13,7 +13,13 @@ import {
   writeSaveToStorage,
   type StorageLike,
 } from './core/save';
-import { type GameSettings, loadSettings, saveSettings } from './core/settings';
+import {
+  type GameSettings,
+  getResourceSpeedMultiplier,
+  loadSettings,
+  type ResourceSpeedPreset,
+  saveSettings,
+} from './core/settings';
 import { getStage1HqDef } from './data/stages/stage1_snowlot';
 import { GameRenderer } from './render/renderer';
 import { getRescuedPopulation } from './sim/primitive';
@@ -34,6 +40,7 @@ const elTitleOverlay = document.getElementById('title-overlay')!;
 const elTitleSaveStrip = document.getElementById('title-save-strip')!;
 const elTitleSaveSummary = document.getElementById('title-save-summary')!;
 const elTitleBgmLabel = document.getElementById('title-bgm-label')!;
+const elTitleSpeedPills = document.getElementById('title-speed-pills')!;
 const btnContinue = document.getElementById('btn-continue') as HTMLButtonElement;
 const btnStart = document.getElementById('btn-start') as HTMLButtonElement;
 const btnStartLabel = document.getElementById('btn-start-label')!;
@@ -68,6 +75,7 @@ let settings: GameSettings = loadSettings();
 const initialLoadedSave = loadSaveFromStorage(v3Storage);
 let hasSave = Boolean(initialLoadedSave);
 let state: GameState = initialLoadedSave ? hydrateStateFromSave(initialLoadedSave) : createInitialState();
+state.resourceSpeedMult = getResourceSpeedMultiplier(settings.resourceSpeed);
 let started = false;
 let starting = false;
 let bgmToastTimeout: number | null = null;
@@ -86,13 +94,24 @@ const hud = queryHudElements({
 });
 const renderer = new GameRenderer();
 
+function syncTitleSpeedPills(): void {
+  const buttons = elTitleSpeedPills.querySelectorAll<HTMLButtonElement>('[data-speed]');
+  for (const btn of buttons) {
+    const active = btn.dataset.speed === settings.resourceSpeed;
+    btn.classList.toggle('speed-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+}
+
 function applyAudioSettings(): void {
   sound.setSfxEnabled(settings.sfxEnabled);
   sound.setSfxVolume(settings.sfxVolume);
   bgm.setEnabled(settings.bgmEnabled);
   bgm.setVolume(settings.bgmVolume);
+  state.resourceSpeedMult = getResourceSpeedMultiplier(settings.resourceSpeed);
   syncMuteButtons();
   syncTitleBgmLabel();
+  syncTitleSpeedPills();
 }
 
 function updateSettings(patch: Partial<GameSettings>): void {
@@ -186,6 +205,7 @@ function resetGameRun(): void {
   clearSaveFromStorage(v3Storage);
   hasSave = false;
   state = createInitialState();
+  state.resourceSpeedMult = getResourceSpeedMultiplier(settings.resourceSpeed);
   modals.closeAll();
   syncHud(hud, state, settings);
   syncTitleMenu();
@@ -260,6 +280,7 @@ async function enterGame(): Promise<void> {
   if (started || starting) return;
   starting = true;
   unlockAndStartAudio();
+  state.resourceSpeedMult = getResourceSpeedMultiplier(settings.resourceSpeed);
 
   const essentialIds = getEssentialOpeningIds(state);
   const needsWait = essentialIds.some((id) => !assets.getSprite(id));
@@ -288,6 +309,18 @@ async function enterGame(): Promise<void> {
 }
 
 // Title Screen Buttons
+for (const btn of elTitleSpeedPills.querySelectorAll<HTMLButtonElement>('[data-speed]')) {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    unlockAndStartAudio();
+    const speed = btn.dataset.speed as ResourceSpeedPreset | undefined;
+    if (speed) {
+      updateSettings({ resourceSpeed: speed });
+      sound.playCash();
+    }
+  });
+}
+
 btnContinue.addEventListener('click', () => {
   void enterGame();
 });

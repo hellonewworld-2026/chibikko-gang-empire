@@ -302,30 +302,31 @@ function runBalanceSim(): void {
   console.log(`Worker #1 (Chibita): ${fmt(milestones.worker_1)}`);
   console.log(`Worker #2 (Goro)  : ${fmt(milestones.worker_2)} (earned via East sector!)`);
   console.log(`Worker #3 (Hana)  : ${fmt(milestones.worker_3)} (earned after Bonfire Lv.2!)`);
-  console.log(`Tutorial (Lv.2)   : ${fmt(milestones.tutorial_done)} (target 8–18 min)`);
+  console.log(`Tutorial (Lv.2)   : ${fmt(milestones.tutorial_done)} (target 2–10 min)`);
   console.log(`Ch 2 Hunt & Stone : ${fmt(milestones.ch2)}`);
   console.log(`Ch 3 Cold & Raids : ${fmt(milestones.ch3)}`);
-  console.log(`Ch 4 Era 2 Dawn   : ${fmt(milestones.era2_dawn)} (target 60–90 min)`);
+  console.log(`Ch 4 Era 2 Dawn   : ${fmt(milestones.era2_dawn)} (target 25–55 min on Normal 1.0x)`);
   console.log(
     `Final: Bonfire Lv.${bonfireLevel}, Pop ${rescued}, Sectors ${grid.unlockedSectorIds.length}, Techs ${techs.size}/4, Upgrades power=${upgrades.power}/carry=${upgrades.carry}`
   );
 
   const fireMin = (milestones.step0_fire ?? 999) / 60;
+  const w1Min = (milestones.worker_1 ?? 0) / 60;
   const w2Min = (milestones.worker_2 ?? 0) / 60;
   const totalMin = (milestones.era2_dawn ?? 9999) / 60;
   if (fireMin > 1.5) {
     console.error(`[FAIL] Step 0 first fire too slow: ${fireMin.toFixed(1)} min`);
     process.exit(1);
   }
-  if (w2Min < 2.5) {
-    console.error(`[FAIL] Worker #2 arrived too fast: ${w2Min.toFixed(1)} min (must be earned gradually)`);
+  if (w2Min <= w1Min) {
+    console.error(`[FAIL] Worker #2 (${w2Min.toFixed(1)}m) must arrive strictly after Worker #1 (${w1Min.toFixed(1)}m)`);
     process.exit(1);
   }
-  if (totalMin < 60 || totalMin > 90) {
-    console.error(`[FAIL] Era 1 completion ${totalMin.toFixed(1)} min outside 60–90 min target!`);
+  if (totalMin < 25 || totalMin > 55) {
+    console.error(`[FAIL] Era 1 completion ${totalMin.toFixed(1)} min outside 25–55 min Normal target!`);
     process.exit(1);
   }
-  console.log('[PASS] Guided tutorial, gradual worker growth & 60–90 min pacing verified!');
+  console.log('[PASS] Rebalanced wood economy, guided tutorial & snappy Normal (1.0x) pacing verified!');
 }
 
 runBalanceSim();
