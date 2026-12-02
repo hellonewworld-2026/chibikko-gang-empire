@@ -1,5 +1,6 @@
 import type { SpriteAssetManager } from '../core/assets';
 import type { JoystickVisualState } from '../core/input';
+import type { GameSettings } from '../core/settings';
 import { isSurvivorVisible, isWorldPosRevealed } from '../sim/primitive';
 import { getNextObjective, getWarmRadius } from '../sim/state';
 import type { GameState } from '../sim/types';
@@ -40,7 +41,8 @@ export class GameRenderer {
     height: number,
     state: GameState,
     joystick: JoystickVisualState,
-    assets: SpriteAssetManager
+    assets: SpriteAssetManager,
+    settings?: Readonly<GameSettings>
   ): void {
     ctx.save();
 
@@ -48,8 +50,9 @@ export class GameRenderer {
     const zoom = Math.max(0.68, Math.min(1.06, minDim / 700));
     state.camZoom = zoom;
 
-    const shakeX = state.screenShake > 0 ? (Math.random() - 0.5) * state.screenShake * 1.4 : 0;
-    const shakeY = state.screenShake > 0 ? (Math.random() - 0.5) * state.screenShake * 1.4 : 0;
+    const allowShake = settings ? settings.screenShake : true;
+    const shakeX = allowShake && state.screenShake > 0 ? (Math.random() - 0.5) * state.screenShake * 1.4 : 0;
+    const shakeY = allowShake && state.screenShake > 0 ? (Math.random() - 0.5) * state.screenShake * 1.4 : 0;
 
     ctx.fillStyle = '#d9e8f6';
     ctx.fillRect(0, 0, width, height);
@@ -229,59 +232,68 @@ export class GameRenderer {
       drawItemIconWorld(ctx, assets, f.type, x, y, 1.0);
     }
 
+    const allowParticles = settings ? settings.showParticles : true;
+    const allowFloatingText = settings ? settings.showFloatingText : true;
+
     // Particles
-    for (const pt of state.particles) {
-      const alpha = Math.max(0, 1 - pt.life / pt.maxLife);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = pt.color;
-      const py = pt.y - pt.z;
-      if (pt.shape === 'rect') {
-        ctx.translate(pt.x, py);
-        ctx.rotate(pt.life * 8);
-        ctx.fillRect(-pt.size / 2, -pt.size / 2, pt.size, pt.size * 0.65);
-      } else if (pt.shape === 'star') {
-        drawStar(ctx, pt.x, py, 5, pt.size, pt.size * 0.45);
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.arc(pt.x, py, pt.size * (pt.shape === 'smoke' ? 0.8 + pt.life : 1), 0, Math.PI * 2);
-        ctx.fill();
+    if (allowParticles) {
+      for (const pt of state.particles) {
+        const alpha = Math.max(0, 1 - pt.life / pt.maxLife);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = pt.color;
+        const py = pt.y - pt.z;
+        if (pt.shape === 'rect') {
+          ctx.translate(pt.x, py);
+          ctx.rotate(pt.life * 8);
+          ctx.fillRect(-pt.size / 2, -pt.size / 2, pt.size, pt.size * 0.65);
+        } else if (pt.shape === 'star') {
+          drawStar(ctx, pt.x, py, 5, pt.size, pt.size * 0.45);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(pt.x, py, pt.size * (pt.shape === 'smoke' ? 0.8 + pt.life : 1), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
       }
-      ctx.restore();
     }
 
     // Guidance arrow around player
     drawGuidanceArrow(ctx, state);
 
     // Floating combat & resource texts
-    for (const ft of state.floatingTexts) {
-      const alpha = Math.min(1, (1 - ft.life / ft.maxLife) * 1.6);
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, alpha);
-      ctx.font = `900 ${Math.round(14 * ft.scale)}px "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.88)';
-      ctx.strokeText(ft.text, ft.x, ft.y);
-      ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, ft.x, ft.y);
-      ctx.restore();
+    if (allowFloatingText) {
+      for (const ft of state.floatingTexts) {
+        const alpha = Math.min(1, (1 - ft.life / ft.maxLife) * 1.6);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.font = `900 ${Math.round(14 * ft.scale)}px "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.88)';
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      }
     }
 
     // Falling snowflakes (melt over warm turf unless blizzard)
-    ctx.save();
-    const isBlizzard = state.blizzardActiveTimer > 0;
-    const warmR = getWarmRadius(state);
-    ctx.fillStyle = isBlizzard ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.72)';
-    for (const s of state.snowflakes) {
-      const distHq = Math.hypot(s.x - state.stage.hqX, s.y - state.stage.hqY);
-      if (distHq < warmR * 0.72 && !isBlizzard) continue;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.r * (isBlizzard ? 1.25 : 1), 0, Math.PI * 2);
-      ctx.fill();
+    if (allowParticles) {
+      ctx.save();
+      const isBlizzard = state.blizzardActiveTimer > 0;
+      const warmR = getWarmRadius(state);
+      ctx.fillStyle = isBlizzard ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.72)';
+      for (const s of state.snowflakes) {
+        const distHq = Math.hypot(s.x - state.stage.hqX, s.y - state.stage.hqY);
+        if (distHq < warmR * 0.72 && !isBlizzard) continue;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r * (isBlizzard ? 1.25 : 1), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
-    ctx.restore();
 
     ctx.restore(); // End world camera transform
 

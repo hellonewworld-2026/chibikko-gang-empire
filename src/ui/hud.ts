@@ -1,3 +1,4 @@
+import type { GameSettings } from '../core/settings';
 import { DOCTRINES } from '../data/doctrines';
 import type { ItemId } from '../data/items';
 import { getStage1HqDef } from '../data/stages/stage1_snowlot';
@@ -60,6 +61,7 @@ export interface HudElements {
   elFeverBar: HTMLElement;
   elFeverLabel: HTMLElement;
   elFeverWrap: HTMLElement;
+  elMissionPill: HTMLElement;
   elMissionText: HTMLElement;
   elRaidBanner: HTMLElement;
   elColdBanner: HTMLElement;
@@ -150,6 +152,7 @@ export function queryHudElements(cb?: HudCallbacks): HudElements {
     elFeverBar: byId('bar-fever'),
     elFeverLabel: byId('val-fever'),
     elFeverWrap: byId('fever-wrap'),
+    elMissionPill: byId('mission-pill'),
     elMissionText: byId('mission-text'),
     elRaidBanner: byId('raid-banner'),
     elColdBanner: byId('cold-banner'),
@@ -163,7 +166,11 @@ export function queryHudElements(cb?: HudCallbacks): HudElements {
   };
 }
 
-export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
+export function syncHud(
+  hud: HudElements,
+  state: Readonly<GameState>,
+  settings?: Readonly<GameSettings>
+): void {
   const isEra1 = state.hqLevel === 1;
   const ch = state.primitive.chapter;
 
@@ -274,9 +281,10 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
       : `🔥 ×${Math.max(1, state.fever.comboCount)} (${Math.floor(state.fever.gauge)}%)`;
   }
 
-  // Mission & Critical Alerts
+  // Mission & Critical Alerts (respects user off-toggle in Settings)
   const obj = getNextObjective(state);
   hud.elMissionText.textContent = obj.label;
+  hud.elMissionPill.classList.toggle('hidden', settings ? !settings.showMissionBanner : false);
 
   const baseRaidActive = state.raiders.some((r) => r.campId === null) || state.raidBannerTimer > 0;
   hud.elRaidBanner.classList.toggle('hidden', !baseRaidActive);
@@ -291,8 +299,10 @@ export function syncHud(hud: HudElements, state: Readonly<GameState>): void {
     hud.elColdBanner.textContent = '❄️ 寒波襲来中！';
   }
 
-  // Auto-fade controls hint after player has played for 6 seconds
-  if (state.time > 6) {
+  // Auto-fade controls hint after player has played for 6 seconds, or hide completely when toggled off
+  const hideHint = settings ? !settings.showControlsHint : false;
+  hud.elControlsHint.classList.toggle('hidden', hideHint);
+  if (!hideHint && state.time > 6) {
     hud.elControlsHint.classList.add('hint-faded');
   } else {
     hud.elControlsHint.classList.remove('hint-faded');
