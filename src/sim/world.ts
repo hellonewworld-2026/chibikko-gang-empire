@@ -1129,23 +1129,110 @@ function updateCustomers(state: GameState, dt: number, cb?: SimCallbacks): void 
   }
 }
 
+function hasStartedPaid(paid: Readonly<Partial<Record<ItemId, number>>>): boolean {
+  for (const val of Object.values(paid)) {
+    if (typeof val === 'number' && val > 0) return true;
+  }
+  return false;
+}
+
+function findAutoBuildTarget(state: GameState): {
+  kind: 'facility' | 'sector' | 'bonfire';
+  x: number;
+  y: number;
+  cost: Readonly<ItemCostMap>;
+  paid: Partial<Record<ItemId, number>>;
+  facilityDef?: FacilityDef;
+  sectorId?: string;
+} | null {
+  // 1. Started unlocked facility pad with available inventory materials
+  for (const def of state.stage.facilities) {
+    const fs = state.facilities[def.id];
+    if (fs.built || !isFacilityUnlockedNow(state, def)) continue;
+    if (!hasStartedPaid(fs.paid)) continue;
+    const rem = getRemainingCost(def.cost, fs.paid);
+    const canContribute = ITEM_IDS.some((id) => (rem[id] ?? 0) > 0 && state.inventory[id] > 0);
+    if (canContribute) {
+      return {
+        kind: 'facility',
+        x: def.padX,
+        y: def.padY,
+        cost: def.cost,
+        paid: fs.paid,
+        facilityDef: def,
+      };
+    }
+  }
+
+  // 2. Started visible sector unlock pad with available inventory materials
+  for (const sector of state.grid.sectors) {
+    if (!isSectorVisibleNow(state, sector)) continue;
+    const paid = state.grid.sectorPaid[sector.id];
+    if (!paid || !hasStartedPaid(paid)) continue;
+    const cost = getEffectiveSectorCost(state.grid, sector);
+    const rem = getRemainingCost(cost, paid);
+    const canContribute = ITEM_IDS.some((id) => (rem[id] ?? 0) > 0 && state.inventory[id] > 0);
+    if (canContribute) {
+      const pad = getSectorPadWorldPos(state.grid, sector);
+      return {
+        kind: 'sector',
+        x: pad.x,
+        y: pad.y,
+        cost,
+        paid,
+        sectorId: sector.id,
+      };
+    }
+  }
+
+  // 3. Started Era 1 Bonfire upgrade pad with available inventory materials
+  if (
+    state.hqLevel === 1 &&
+    state.primitive.tutorialStep >= 6 &&
+    state.primitive.bonfireLevel < 5 &&
+    hasStartedPaid(state.primitive.bonfirePaid)
+  ) {
+    const bonfireCost = getBonfireUpgradeCost(state.primitive.bonfireLevel);
+    if (bonfireCost) {
+      const rem = getRemainingCost(bonfireCost, state.primitive.bonfirePaid);
+      const canContribute = ITEM_IDS.some((id) => (rem[id] ?? 0) > 0 && state.inventory[id] > 0);
+      if (canContribute) {
+        return {
+          kind: 'bonfire',
+          x: state.stage.hqPadX,
+          y: state.stage.hqPadY,
+          cost: bonfireCost,
+          paid: state.primitive.bonfirePaid,
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
 function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
   const playerTier = getPlayerToolTier(state);
   const tech = computeTechBonuses(state.unlockedTechIds);
   const doc = computeDoctrineModifiers(state.empire);
   const stage = state.stage;
+  const warmR = getWarmRadius(state);
+
+  // Track slot assignments so workers divide tasks smoothly like a real automated fortress!
+  let stokerAssigned = false;
+  let buildersAssigned = 0;
+  let defendersAssigned = 0;
+  const claimedNodeIds = new Set<string>();
+  const claimedFacIds = new Set<string>();
 
   for (const h of state.henchmen) {
     const allyDef = ALLIES[h.allyId];
-    const speed = getHenchmanSpeed(state, allyDef?.speedMult ?? 1);
+    // +18% livelier fortress crew pace so automation feels crisp and energetic
+    const speed = getHenchmanSpeed(state, (allyDef?.speedMult ?? 1) * 1.18);
     h.maxCarry = (allyDef?.baseCarry ?? 6) + tech.crewCarryBonus;
     if (h.swingAnim > 0) h.swingAnim = Math.max(0, h.swingAnim - dt * 5);
     if (h.actionCooldown > 0) h.actionCooldown -= dt;
     h.facingVisual += (h.facing - h.facingVisual) * Math.min(1, dt * 14);
-    const prevX = h.x;
-    const prevY = h.y;
-    void prevX;
-    void prevY;
 
     if (h.role === 'bodyguard') {
       // Patrol and chase nearby raiders (including raiders encroaching near turf)
@@ -1154,7 +1241,7 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
       for (const r of state.raiders) {
         const dFromHq = Math.hypot(r.x - stage.hqX, r.y - stage.hqY);
         const dFromMe = Math.hypot(r.x - h.x, r.y - h.y);
-        if ((r.campId === null || dFromHq < getWarmRadius(state) + 180 || dFromMe < 240) && dFromMe < bestD) {
+        if ((r.campId === null || dFromHq < warmR + 180 || dFromMe < 240) && dFromMe < bestD) {
           bestD = dFromMe;
           target = r;
         }
@@ -1194,7 +1281,93 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
       continue;
     }
 
-    // Hauler AI: collect cash piles -> return stack -> harvest tier-eligible nodes
+    // -------------------------------------------------------------------------
+    // Progressive Fortress Automation AI for Rescued Workers / Haulers:
+    // 1. Emergency Fortress Defense -> 2. Auto-Bonfire Stoker -> 3. Return Full Stack
+    // -> 4. Auto-Build Assist -> 5. Auto-Hut & Cash Collector -> 6. Balanced Harvesting
+    // -------------------------------------------------------------------------
+
+    // Priority 1: Rally to defend the fortress when base raiders intrude inside perimeter!
+    if (defendersAssigned < 2 && state.raiders.length > 0) {
+      let intruder: Raider | null = null;
+      let bestD = 320;
+      for (const r of state.raiders) {
+        if (r.fleeing) continue;
+        const dHq = Math.hypot(r.x - stage.hqX, r.y - stage.hqY);
+        const dMe = Math.hypot(r.x - h.x, r.y - h.y);
+        if ((r.campId === null && dHq < warmR + 120) && dMe < bestD) {
+          bestD = dMe;
+          intruder = r;
+        }
+      }
+      if (intruder) {
+        defendersAssigned += 1;
+        h.state = 'chase_raider';
+        const dx = intruder.x - h.x;
+        const dy = intruder.y - h.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 40) {
+          h.x += (dx / d) * (speed * 1.1) * dt;
+          h.y += (dy / d) * (speed * 1.1) * dt;
+          h.facing = dx >= 0 ? 1 : -1;
+          h.walkPhase += dt * 11;
+        } else if (h.actionCooldown <= 0) {
+          h.actionCooldown = 0.72;
+          h.swingAnim = 1;
+          h.facing = dx >= 0 ? 1 : -1;
+          const dmg = Math.max(10, Math.round(getBaseBodyguardDamage(state.upgrades.power) * 0.55));
+          damageRaider(state, intruder, dmg, h.x, h.y, cb);
+          cb?.onSfx?.('bonk');
+        }
+        continue;
+      }
+    }
+
+    // Priority 2: Auto-Bonfire Stoker (Era 1, Step 2+, keeps bonfire topped up automatically!)
+    const hasWoodToStoke = state.inventory.wood >= 1 || h.carriedStack.includes('wood');
+    if (
+      !stokerAssigned &&
+      state.hqLevel === 1 &&
+      state.primitive.tutorialStep >= 2 &&
+      state.primitive.bonfireFuel < 72 &&
+      hasWoodToStoke
+    ) {
+      stokerAssigned = true;
+      h.state = 'stoke_fire';
+      const dx = stage.hqX - h.x;
+      const dy = stage.hqY - h.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 86) {
+        if (h.actionCooldown <= 0) {
+          let spent = false;
+          const carriedIdx = h.carriedStack.indexOf('wood');
+          if (carriedIdx >= 0) {
+            h.carriedStack.splice(carriedIdx, 1);
+            spent = true;
+          } else if (state.inventory.wood >= 1) {
+            state.inventory.wood -= 1;
+            spent = true;
+          }
+          if (spent) {
+            h.actionCooldown = 0.65;
+            h.swingAnim = 1;
+            state.primitive.bonfireFuel = Math.min(100, state.primitive.bonfireFuel + FUEL_PER_WOOD);
+            state.groundCacheDirty = true;
+            spawnFlyingItem(state, 'wood', h.x, h.y - 20, stage.hqX, stage.hqY - 12, 0.24);
+            spawnParticles(state, stage.hqX, stage.hqY - 12, '#fb923c', 6, 'circle', 75);
+            spawnFloatingText(state, stage.hqX, stage.hqY - 52, `🔥 ${h.name} 自動薪くべ！`, '#fdba74', 0.88);
+          }
+        }
+      } else {
+        h.x += (dx / d) * (speed * 1.1) * dt;
+        h.y += (dy / d) * (speed * 1.1) * dt;
+        h.facing = dx >= 0 ? 1 : -1;
+        h.walkPhase += dt * 10.5;
+      }
+      continue;
+    }
+
+    // Priority 3: Return stack to central HQ storage when carrying full load
     if (h.carriedStack.length >= h.maxCarry) {
       h.state = 'return_wood';
     }
@@ -1223,30 +1396,146 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
       continue;
     }
 
-    // Check facility with pending cash >= 10
-    let cashFac: FacilityDef | null = null;
-    let bestCash = 10;
-    for (const def of stage.facilities) {
-      const fs = state.facilities[def.id];
-      if (fs.built && fs.pendingCash >= bestCash) {
-        bestCash = fs.pendingCash;
-        cashFac = def;
+    // Priority 4: Auto-Build Assist on any pad already started by the player!
+    if (buildersAssigned < 2) {
+      const buildTarget = findAutoBuildTarget(state);
+      if (buildTarget) {
+        buildersAssigned += 1;
+        h.state = 'build_assist';
+        const dx = buildTarget.x - h.x;
+        const dy = buildTarget.y - h.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 52) {
+          if (h.actionCooldown <= 0) {
+            const rem = getRemainingCost(buildTarget.cost, buildTarget.paid);
+            for (const itemId of ITEM_IDS) {
+              const need = rem[itemId] ?? 0;
+              if (need <= 0 || state.inventory[itemId] <= 0) continue;
+              const stepAmt = Math.min(need, state.inventory[itemId], need > 12 ? 2 : 1);
+              state.inventory[itemId] -= stepAmt;
+              buildTarget.paid[itemId] = (buildTarget.paid[itemId] ?? 0) + stepAmt;
+              h.actionCooldown = 0.28;
+              h.swingAnim = 1;
+              spawnFlyingItem(state, itemId, h.x, h.y - 22, buildTarget.x, buildTarget.y - 8, 0.22);
+              spawnParticles(state, buildTarget.x, buildTarget.y, '#fde047', 4, 'rect', 70);
+
+              // Complete facility / sector / bonfire if fully paid!
+              if (isCostSatisfied(buildTarget.cost, buildTarget.paid)) {
+                if (buildTarget.kind === 'facility' && buildTarget.facilityDef) {
+                  const def = buildTarget.facilityDef;
+                  const fs = state.facilities[def.id];
+                  fs.built = true;
+                  fs.buildPopAnim = 1;
+                  addEmpireScore(state.empire, def.doctrineAffinity, def.doctrineScorePoints);
+                  state.groundCacheDirty = true;
+                  cb?.onSfx?.('buildComplete');
+                  spawnCelebrationConfetti(state, def.x, def.y, 24);
+                  spawnFloatingText(state, def.x, def.y - 54, `🔨 ${h.name}が${def.shortName}を完成！`, '#fef08a', 1.15);
+                  if (def.kind === 'henchman' || def.kind === 'bodyguard') {
+                    spawnHenchmanForFacility(state, def.id);
+                  }
+                  cb?.onSave?.(state);
+                } else if (buildTarget.kind === 'sector' && buildTarget.sectorId) {
+                  const sec = state.grid.sectors.find((s) => s.id === buildTarget.sectorId);
+                  if (sec && !state.grid.unlockedSectorIds.includes(sec.id)) {
+                    state.grid.unlockedSectorIds.push(sec.id);
+                    delete state.grid.sectorPaid[sec.id];
+                    if (state.grid.unlockedSectorIds.length >= 3) {
+                      state.grid.freePlacementUnlocked = true;
+                    }
+                    state.groundCacheDirty = true;
+                    cb?.onSfx?.('buildComplete');
+                    spawnCelebrationConfetti(state, buildTarget.x, buildTarget.y, 18);
+                    spawnFloatingText(state, buildTarget.x, buildTarget.y - 36, `🔨 ${h.name}が${sec.name}を開拓！`, '#bae6fd', 1.15);
+                    cb?.onSave?.(state);
+                  }
+                } else if (buildTarget.kind === 'bonfire') {
+                  state.primitive.bonfireLevel = Math.min(5, state.primitive.bonfireLevel + 1) as typeof state.primitive.bonfireLevel;
+                  state.primitive.bonfirePaid = {};
+                  state.primitive.bonfireFuel = 100;
+                  state.hqPopAnim = 1;
+                  state.groundCacheDirty = true;
+                  cb?.onSfx?.('rankUp');
+                  spawnCelebrationConfetti(state, stage.hqX, stage.hqY - 18, 30);
+                  spawnFloatingText(state, stage.hqX, stage.hqY - 72, `🔥 大焚き火 Lv.${state.primitive.bonfireLevel}！`, '#fdba74', 1.25);
+                  cb?.onSave?.(state);
+                }
+              }
+              break;
+            }
+          }
+        } else {
+          h.x += (dx / d) * speed * dt;
+          h.y += (dy / d) * speed * dt;
+          h.facing = dx >= 0 ? 1 : -1;
+          h.walkPhase += dt * 10;
+        }
+        continue;
       }
     }
-    if (cashFac) {
-      h.state = 'collect_cash';
-      const fs = state.facilities[cashFac.id];
+
+    // Priority 5: Auto-Collect Pending Cash OR Resource Piles from Built Huts!
+    let hutFac: FacilityDef | null = null;
+    let bestScore = 0;
+    for (const def of stage.facilities) {
+      if (claimedFacIds.has(def.id)) continue;
+      const fs = state.facilities[def.id];
+      if (!fs.built) continue;
+      const pendingMat =
+        Math.floor(fs.pendingWood) +
+        Math.floor(fs.pendingStone) +
+        Math.floor(fs.pendingMeat) +
+        Math.floor(fs.pendingFur);
+      const score =
+        (fs.pendingCash >= 10 ? fs.pendingCash : 0) +
+        (pendingMat >= 2 ? pendingMat * 6 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        hutFac = def;
+      }
+    }
+    if (hutFac) {
+      claimedFacIds.add(hutFac.id);
+      const fs = state.facilities[hutFac.id];
+      h.state = fs.pendingCash >= 10 ? 'collect_cash' : 'collect_hut';
       const dx = fs.cashPileX - h.x;
       const dy = fs.cashPileY - h.y;
       const d = Math.hypot(dx, dy);
-      if (d < 34) {
-        const amt = Math.floor(fs.pendingCash);
-        if (amt > 0) {
+      if (d < 38) {
+        if (fs.pendingCash >= 1) {
+          const amt = Math.floor(fs.pendingCash);
           fs.pendingCash -= amt;
           state.inventory.cash += amt;
           state.totalCashEarned += amt;
           spawnFlyingItem(state, 'cash', fs.cashPileX, fs.cashPileY, stage.hqX, stage.hqY - 18, 0.32);
           spawnFloatingText(state, fs.cashPileX, fs.cashPileY - 22, `+💵${amt}`, '#4ade80', 0.92);
+        }
+        let collectedTotal = 0;
+        let lastItem: CarryItemId = 'wood';
+        for (const [field, itemId] of [
+          ['pendingWood', 'wood'],
+          ['pendingStone', 'stone'],
+          ['pendingMeat', 'meat'],
+          ['pendingFur', 'fur'],
+        ] as const) {
+          const amt = Math.floor(fs[field]);
+          if (amt >= 1) {
+            fs[field] -= amt;
+            state.inventory[itemId] += amt;
+            collectedTotal += amt;
+            lastItem = itemId;
+          }
+        }
+        if (collectedTotal > 0) {
+          spawnFlyingItem(state, lastItem, fs.cashPileX, fs.cashPileY, stage.hqX, stage.hqY - 16, 0.32);
+          spawnFloatingText(
+            state,
+            fs.cashPileX,
+            fs.cashPileY - 24,
+            `📦 +${getItemDef(lastItem).icon}${collectedTotal}`,
+            '#bae6fd',
+            0.9
+          );
         }
         h.state = 'idle';
       } else {
@@ -1258,7 +1547,7 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
       continue;
     }
 
-    // Harvest nearest eligible revealed resource node within safe zone
+    // Priority 6: Harvest nearest eligible revealed resource node (spreading workers cleanly!)
     let targetNode = h.targetNodeId
       ? state.nodes.find(
           (n) =>
@@ -1270,7 +1559,8 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
       : null;
 
     if (!targetNode) {
-      let bestD = Infinity;
+      const preferWood = state.inventory.wood < 28;
+      let bestScoreNode = Infinity;
       for (const n of state.nodes) {
         if (
           n.respawnTimer > 0 ||
@@ -1281,8 +1571,11 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
           continue;
         }
         const d = Math.hypot(n.x - h.x, n.y - h.y);
-        if (d < bestD) {
-          bestD = d;
+        const crowdPenalty = claimedNodeIds.has(n.id) ? 260 : 0;
+        const woodBonus = preferWood && (n.kind === 'fallen_branch' || n.kind === 'crate' || n.kind === 'timber') ? -140 : 0;
+        const score = d + crowdPenalty + woodBonus;
+        if (score < bestScoreNode) {
+          bestScoreNode = score;
           targetNode = n;
         }
       }
@@ -1290,6 +1583,7 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
     }
 
     if (targetNode) {
+      claimedNodeIds.add(targetNode.id);
       h.state = 'harvest';
       const dx = targetNode.x - h.x;
       const dy = targetNode.y - h.y;
@@ -1300,10 +1594,10 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
         h.facing = dx >= 0 ? 1 : -1;
         h.walkPhase += dt * 10;
       } else if (h.actionCooldown <= 0) {
-        h.actionCooldown = 0.58;
+        h.actionCooldown = 0.50;
         h.swingAnim = 1;
         h.facing = dx >= 0 ? 1 : -1;
-        const gained = hitResourceNode(state, targetNode, allyDef?.harvestPower ?? 1.4, false);
+        const gained = hitResourceNode(state, targetNode, (allyDef?.harvestPower ?? 1.4) * 1.2, false);
         for (const [k, amt] of Object.entries(gained)) {
           for (let i = 0; i < amt && h.carriedStack.length < h.maxCarry; i++) {
             h.carriedStack.push(k as CarryItemId);
@@ -1573,7 +1867,7 @@ function damageRaider(
     const enemyName = getEnemyDisplayName(raider.archetype, state.hqLevel);
 
     addEmpireScore(state.empire, 'combat', raider.isBoss ? 16 : 6);
-    triggerFeverGain(state, raider.isBoss ? 24 : 11, cb);
+    triggerFeverGain(state, raider.isBoss ? 32 : 15, cb);
 
     if (isEra1) {
       const dropItem = def.primitiveDropItem;
@@ -1599,12 +1893,23 @@ function damageRaider(
         amount: meatBonus,
         life: 24,
       });
+      const woodPlunder = raider.isBoss ? 16 : 4;
+      state.pickups.push({
+        id: state.nextEntityId++,
+        type: 'wood',
+        x: raider.x,
+        y: raider.y + 10,
+        vx: (Math.random() - 0.5) * 70,
+        vy: (Math.random() - 0.5) * 70,
+        amount: woodPlunder,
+        life: 24,
+      });
       spawnCelebrationConfetti(state, raider.x, raider.y, raider.isBoss ? 28 : 14);
       spawnFloatingText(
         state,
         raider.x,
         raider.y - 46,
-        `💥 ${enemyName} 撃破！ ${getItemDef(dropItem).icon}+${dropAmt} 🍖+${meatBonus}`,
+        `💥 ${enemyName} 撃破！ ${getItemDef(dropItem).icon}+${dropAmt} 🪵+${woodPlunder} 🍖+${meatBonus}`,
         '#4ade80',
         raider.isBoss ? 1.3 : 1.1
       );

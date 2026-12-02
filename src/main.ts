@@ -259,17 +259,27 @@ const simCallbacks: SimCallbacks = {
 
 let viewWidth = window.innerWidth;
 let viewHeight = window.innerHeight;
+let currentDpr = Math.min(window.devicePixelRatio || 1, 2);
 
 function resizeCanvas(): void {
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(1, Math.round(rect.width || window.innerWidth));
+  const h = Math.max(1, Math.round(rect.height || window.innerHeight));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  viewWidth = window.innerWidth;
-  viewHeight = window.innerHeight;
-  canvas.width = Math.floor(viewWidth * dpr);
-  canvas.height = Math.floor(viewHeight * dpr);
+  viewWidth = w;
+  viewHeight = h;
+  currentDpr = dpr;
+  const targetW = Math.max(1, Math.floor(w * dpr));
+  const targetH = Math.max(1, Math.floor(h * dpr));
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
 window.addEventListener('resize', resizeCanvas);
+window.visualViewport?.addEventListener('resize', resizeCanvas);
 onFullscreenChange((active) => {
   syncFullscreenButtons(active);
   resizeCanvas();
@@ -447,7 +457,12 @@ const loop = createGameLoop({
     }
   },
   onRender: () => {
-    renderer.render(ctx, viewWidth, viewHeight, state, input.getJoystickVisual(), assets, settings);
+    const targetW = Math.max(1, Math.floor(viewWidth * currentDpr));
+    const targetH = Math.max(1, Math.floor(viewHeight * currentDpr));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      resizeCanvas();
+    }
+    renderer.render(ctx, viewWidth, viewHeight, state, input.getJoystickVisual(), assets, settings, currentDpr);
   },
 });
 

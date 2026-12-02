@@ -42,8 +42,15 @@ export class GameRenderer {
     state: GameState,
     joystick: JoystickVisualState,
     assets: SpriteAssetManager,
-    settings?: Readonly<GameSettings>
+    settings?: Readonly<GameSettings>,
+    dpr = 1
   ): void {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width < 2 || height < 2) return;
+    const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+    // Always re-anchor the root canvas transform every frame so mobile Chrome / fullscreen resets never clip overlays
+    ctx.setTransform(safeDpr, 0, 0, safeDpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
     ctx.save();
 
     const minDim = Math.min(width, height);

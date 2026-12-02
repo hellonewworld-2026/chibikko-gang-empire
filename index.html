@@ -74,21 +74,23 @@
               <span id="val-daynight-mini">❄️</span>
               <span class="status-caret">▾</span>
             </button>
-            <button id="btn-fullscreen" class="icon-btn icon-btn-sm" type="button" aria-label="全画面表示切替" title="全画面表示切替">
-              ⛶
-            </button>
-            <button id="btn-return-title" class="icon-btn icon-btn-sm" type="button" aria-label="タイトルへ戻る" title="タイトルへ戻る（自動セーブ）">
-              🏠
-            </button>
-            <button id="btn-settings" class="icon-btn icon-btn-sm" type="button" aria-label="設定" title="設定（BGM・表示項目ON/OFF）">
-              ⚙️
-            </button>
-            <button id="btn-help" class="icon-btn icon-btn-sm" type="button" aria-label="遊び方・ヘルプ" title="遊び方・ヘルプ">
-              ❓
-            </button>
-            <button id="btn-mute" class="icon-btn icon-btn-sm" type="button" aria-label="サウンド切替" title="サウンド切替">
-              🔊
-            </button>
+            <div class="hud-icon-group">
+              <button id="btn-fullscreen" class="icon-btn icon-btn-sm" type="button" aria-label="全画面表示切替" title="全画面表示切替">
+                ⛶
+              </button>
+              <button id="btn-return-title" class="icon-btn icon-btn-sm" type="button" aria-label="タイトルへ戻る" title="タイトルへ戻る（自動セーブ）">
+                🏠
+              </button>
+              <button id="btn-settings" class="icon-btn icon-btn-sm" type="button" aria-label="設定" title="設定（BGM・表示項目ON/OFF）">
+                ⚙️
+              </button>
+              <button id="btn-help" class="icon-btn icon-btn-sm" type="button" aria-label="遊び方・ヘルプ" title="遊び方・ヘルプ">
+                ❓
+              </button>
+              <button id="btn-mute" class="icon-btn icon-btn-sm" type="button" aria-label="サウンド切替" title="サウンド切替">
+                🔊
+              </button>
+            </div>
           </div>
         </header>
 
@@ -182,80 +184,85 @@
         </div>
       </section>
 
-      <!-- Authentic Full-Bleed Console Title Screen -->
+      <!-- Authentic Two-Zone Console Title Screen (Unobstructed Artwork Above + Command Console Below) -->
       <section class="title-screen" id="title-overlay" aria-label="タイトル画面">
-        <div class="title-bg-stage" aria-hidden="true">
-          <img
-            src="./assets/sprites/ui/ui_title_keyart.jpg"
-            alt=""
-            class="title-bg-art"
-          />
-          <div class="title-bg-vignette"></div>
-          <div class="title-snow-layer"></div>
-        </div>
-
-        <!-- Title Top Utility Bar -->
-        <div class="title-topbar">
-          <div class="title-bgm-chip" id="title-bgm-chip">
-            <span class="title-bgm-ico">♪</span>
-            <span id="title-bgm-label">帝国の夜明け（タイトル）</span>
-          </div>
-          <div class="title-top-actions">
-            <button id="btn-title-fullscreen" class="title-util-btn" type="button" title="全画面表示切替">
-              <span>⛶</span><span class="title-util-lbl">全画面</span>
-            </button>
-            <button id="btn-title-help" class="title-util-btn" type="button" title="遊び方・ヘルプ">
-              <span>❓</span><span class="title-util-lbl">遊び方</span>
-            </button>
-            <button id="btn-title-settings" class="title-util-btn" type="button" title="設定">
-              <span>⚙️</span><span class="title-util-lbl">設定</span>
-            </button>
-            <button id="btn-title-mute" class="title-util-btn title-util-icon-only" type="button" aria-label="サウンド切替" title="サウンド切替">
-              🔊
-            </button>
-          </div>
-        </div>
-
-        <!-- Sculpted Hero Title Emblem (floats cleanly above characters in starry sky) -->
-        <header class="title-hero-brand">
-          <div class="title-era-ribbon">ERA 1 原始サバイバル ── ERA 6 近未来ネオ帝国</div>
-          <h1 class="title-emblem-main">ちびっこギャング帝国</h1>
-          <p class="title-emblem-sub">極寒の焚き火から、6時代と5系統の帝国を築き上げろ</p>
-        </header>
-
-        <!-- Bottom Console Command Dock (Resource Speed + Continue / New Game) -->
-        <div class="title-menu-dock">
-          <div class="title-save-strip hidden" id="title-save-strip">
-            <span class="save-dot">💾</span>
-            <span id="title-save-summary">セーブデータあり</span>
+        <!-- Upper Unobstructed Artwork Showcase Stage -->
+        <div class="title-art-stage">
+          <div class="title-bg-stage" aria-hidden="true">
+            <img
+              src="./assets/sprites/ui/ui_title_keyart.jpg"
+              alt="ちびっこギャング帝国 キービジュアル"
+              class="title-bg-art"
+            />
+            <div class="title-bg-vignette"></div>
+            <div class="title-snow-layer"></div>
           </div>
 
-          <div class="title-speed-row" role="group" aria-label="資源の発生速度">
-            <span class="title-speed-label">🪵 資源の発生速度</span>
-            <div class="speed-pills" id="title-speed-pills">
-              <button type="button" class="speed-pill" data-speed="slow">🐢 じっくり</button>
-              <button type="button" class="speed-pill speed-active" data-speed="normal">⚖️ ふつう</button>
-              <button type="button" class="speed-pill" data-speed="fast">⚡ サクサク</button>
-              <button type="button" class="speed-pill" data-speed="turbo">🚀 爆速</button>
+          <!-- Title Top Utility Bar -->
+          <div class="title-topbar">
+            <div class="title-bgm-chip" id="title-bgm-chip">
+              <span class="title-bgm-ico">♪</span>
+              <span id="title-bgm-label">帝国の夜明け（タイトル）</span>
+            </div>
+            <div class="title-top-actions">
+              <button id="btn-title-fullscreen" class="title-util-btn" type="button" title="全画面表示切替">
+                <span>⛶</span><span class="title-util-lbl">全画面</span>
+              </button>
+              <button id="btn-title-help" class="title-util-btn" type="button" title="遊び方・ヘルプ">
+                <span>❓</span><span class="title-util-lbl">遊び方</span>
+              </button>
+              <button id="btn-title-settings" class="title-util-btn" type="button" title="設定">
+                <span>⚙️</span><span class="title-util-lbl">設定</span>
+              </button>
+              <button id="btn-title-mute" class="title-util-btn title-util-icon-only" type="button" aria-label="サウンド切替" title="サウンド切替">
+                🔊
+              </button>
             </div>
           </div>
 
-          <div class="title-cmd-group">
-            <button id="btn-continue" class="title-btn-primary hidden" type="button">
-              <span class="title-btn-ico">▶</span>
-              <span>つづきから</span>
-            </button>
-            <button id="btn-start" class="title-btn-primary" type="button">
-              <span class="title-btn-ico">🔥</span>
-              <span id="btn-start-label">はじめから（冒険スタート）</span>
-            </button>
-          </div>
+          <!-- Compact Sculpted Title Emblem strictly in the upper starry sky -->
+          <header class="title-hero-brand">
+            <div class="title-era-ribbon">ERA 1 原始の砦 ── ERA 6 近未来ネオ帝国</div>
+            <h1 class="title-emblem-main">ちびっこギャング帝国</h1>
+            <p class="title-emblem-sub">極寒の焚き火と木柵の砦から、6時代と5系統の帝国を築け</p>
+          </header>
+        </div>
 
-          <div class="title-footer-meta">
-            <span>🪵 採集・狩猟</span>
-            <span>🔥 焚き火防衛</span>
-            <span>🔬 文明研究</span>
-            <span>🏛️ 5系統帝国</span>
+        <!-- Dedicated Bottom Command Console Bar (Zero Overlap Over Artwork!) -->
+        <div class="title-console-bar">
+          <div class="title-menu-dock">
+            <div class="title-save-strip hidden" id="title-save-strip">
+              <span class="save-dot">💾</span>
+              <span id="title-save-summary">セーブデータあり</span>
+            </div>
+
+            <div class="title-speed-row" role="group" aria-label="資源の発生速度">
+              <span class="title-speed-label">🪵 資源の発生速度</span>
+              <div class="speed-pills" id="title-speed-pills">
+                <button type="button" class="speed-pill" data-speed="slow">🐢 じっくり</button>
+                <button type="button" class="speed-pill speed-active" data-speed="normal">⚖️ ふつう</button>
+                <button type="button" class="speed-pill" data-speed="fast">⚡ サクサク</button>
+                <button type="button" class="speed-pill" data-speed="turbo">🚀 爆速</button>
+              </div>
+            </div>
+
+            <div class="title-cmd-group">
+              <button id="btn-continue" class="title-btn-primary hidden" type="button">
+                <span class="title-btn-ico">▶</span>
+                <span>つづきから</span>
+              </button>
+              <button id="btn-start" class="title-btn-primary" type="button">
+                <span class="title-btn-ico">🔥</span>
+                <span id="btn-start-label">はじめから（冒険スタート）</span>
+              </button>
+            </div>
+
+            <div class="title-footer-meta">
+              <span>🏰 2.5D砦づくり</span>
+              <span>🤖 仲間が自動薪くべ＆建設</span>
+              <span>🏹 見張りやぐら防衛</span>
+              <span>🏛️ 5系統帝国</span>
+            </div>
           </div>
         </div>
       </section>
@@ -457,11 +464,11 @@
               </div>
             </div>
             <div class="help-item">
-              <div class="help-ico">🧊</div>
+              <div class="help-ico">🏰</div>
               <div>
-                <div class="help-title">仲間の救出と住居上限（👥）</div>
+                <div class="help-title">砦のオートメーション化（青いリング＝仲間 ／ 赤いリング＝敵）</div>
                 <div class="help-body">
-                  氷に閉じ込められた仲間に近づくと解凍して味方になり、自動で素材を集めて焚き火へ運んでくれます。仲間の人数上限は<strong>「わらテント」建設</strong>や<strong>焚き火 Lvアップ</strong>で増えます。
+                  氷から救出した<strong>青いリングの仲間</strong>が増えるほど砦が自動化！仲間は<strong>🔥自動薪くべ・📦小屋の資材回収・🔨着工パッドの自動建設・🛡️砦の防衛</strong>を自動でこなします。<strong>見張りやぐら</strong>を建てれば襲撃者も自動迎撃！
                 </div>
               </div>
             </div>

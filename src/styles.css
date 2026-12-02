@@ -1060,50 +1060,66 @@ body {
   pointer-events: none;
 }
 
+.hud-icon-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 @media (max-width: 600px) {
   .hud-top-stack {
     gap: 6px;
-    left: 8px;
-    right: 8px;
+    left: 6px;
+    right: 6px;
   }
   .hud-top-minimal {
-    display: grid;
-    grid-template-columns: 1fr auto;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 5px 6px;
+    justify-content: space-between;
+    gap: 5px 5px;
   }
-  .hud-top-minimal .hud-left-col {
+  .hud-top-minimal .hud-left-col,
+  .hud-top-minimal .hud-actions {
     display: contents;
   }
   .hud-top-minimal .hud-vitals-slim {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  .hud-top-minimal .hud-actions {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
+    order: 1;
+    padding: 3px 6px;
     gap: 5px;
   }
+  .hud-top-minimal .hud-icon-group {
+    order: 2;
+    margin-left: auto;
+    gap: 4px;
+  }
+  .hud-top-minimal .pill-status-btn {
+    order: 3;
+    padding: 3px 7px;
+    font-size: 11px;
+  }
   .hud-top-minimal .hud-resources {
-    grid-column: 1 / -1;
-    grid-row: 2;
+    order: 4;
+    flex: 1 1 auto;
+    gap: 4px;
   }
   .slim-track {
-    width: 44px;
+    width: 36px;
   }
   .pill-sm {
-    padding: 3px 7px;
-    font-size: 11.5px;
+    padding: 3px 6px;
+    font-size: 11px;
   }
   .icon-btn-sm {
     width: 28px;
     height: 28px;
-    font-size: 14px;
+    font-size: 13.5px;
+    border-radius: 9px;
   }
   .mission-pill-slim {
     font-size: 11.5px;
-    padding: 5px 11px;
+    padding: 5px 10px;
     border-radius: 14px;
   }
 }
@@ -1175,7 +1191,7 @@ button.pill:active {
 }
 
 /* =====================================================================
- * Authentic Full-Bleed Console Title Screen
+ * Authentic Two-Zone Console Title Screen (ZERO Button Overlap on Art!)
  * ===================================================================== */
 .title-screen {
   position: absolute;
@@ -1183,12 +1199,25 @@ button.pill:active {
   z-index: 25;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  align-items: center;
-  padding: max(14px, env(safe-area-inset-top)) 18px max(22px, env(safe-area-inset-bottom));
+  padding: 0;
   overflow: hidden;
+  background: #070f1f;
   user-select: none;
   font-family: 'M PLUS Rounded 1c', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', system-ui, sans-serif;
+}
+
+.title-art-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+  overflow: hidden;
+  background: #0b162a;
 }
 
 .title-bg-stage {
@@ -1201,21 +1230,21 @@ button.pill:active {
 
 .title-bg-art {
   position: absolute;
-  inset: -3%;
-  width: 106%;
-  height: 106%;
+  inset: -2%;
+  width: 104%;
+  height: 104%;
   object-fit: cover;
-  object-position: center 46%;
+  object-position: center 48%;
   animation: titleKenBurns 26s ease-in-out infinite alternate;
   filter: saturate(1.06) contrast(1.03);
 }
 
 @keyframes titleKenBurns {
   0% {
-    transform: scale(1.01) translate3d(0, 0, 0);
+    transform: scale(1.0) translate3d(0, 0, 0);
   }
   100% {
-    transform: scale(1.07) translate3d(-1.2%, -0.8%, 0);
+    transform: scale(1.05) translate3d(-0.8%, -0.5%, 0);
   }
 }
 
@@ -1225,13 +1254,12 @@ button.pill:active {
   background:
     linear-gradient(
       180deg,
-      rgba(9, 17, 34, 0.78) 0%,
-      rgba(9, 17, 34, 0.28) 28%,
-      rgba(9, 17, 34, 0.06) 52%,
-      rgba(9, 17, 34, 0.52) 76%,
-      rgba(9, 17, 34, 0.92) 100%
-    ),
-    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0) 45%, rgba(7, 13, 27, 0.55) 100%);
+      rgba(7, 15, 31, 0.72) 0%,
+      rgba(7, 15, 31, 0.24) 24%,
+      rgba(7, 15, 31, 0.0) 42%,
+      rgba(7, 15, 31, 0.0) 88%,
+      rgba(13, 24, 45, 0.78) 100%
+    );
 }
 
 .title-snow-layer {
@@ -1247,7 +1275,7 @@ button.pill:active {
     radial-gradient(2.5px 2.5px at 74% 62%, rgba(255, 244, 214, 0.75), transparent);
   background-size: 320px 320px;
   animation: titleSnowDrift 18s linear infinite;
-  opacity: 0.7;
+  opacity: 0.65;
 }
 
 @keyframes titleSnowDrift {
@@ -1266,19 +1294,19 @@ button.pill:active {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
 .title-bgm-chip {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 13px;
+  gap: 6px;
+  padding: 5px 12px;
   border-radius: 999px;
-  background: rgba(11, 22, 42, 0.72);
-  border: 1px solid rgba(253, 230, 138, 0.32);
+  background: rgba(11, 22, 42, 0.74);
+  border: 1px solid rgba(253, 230, 138, 0.34);
   color: #fef3c7;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
   backdrop-filter: blur(8px);
   max-width: 46vw;
@@ -1289,7 +1317,7 @@ button.pill:active {
 
 .title-bgm-ico {
   color: #fbbf24;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .title-top-actions {
@@ -1303,13 +1331,13 @@ button.pill:active {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: 11px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 10px;
   border: 1.5px solid rgba(255, 244, 214, 0.28);
-  background: rgba(11, 22, 42, 0.72);
+  background: rgba(11, 22, 42, 0.74);
   color: #f8fafc;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 800;
   cursor: pointer;
   backdrop-filter: blur(8px);
@@ -1317,7 +1345,7 @@ button.pill:active {
 }
 
 .title-util-btn:hover {
-  background: rgba(30, 41, 59, 0.9);
+  background: rgba(30, 41, 59, 0.92);
   border-color: rgba(251, 191, 36, 0.65);
   transform: translateY(-1px);
 }
@@ -1327,72 +1355,84 @@ button.pill:active {
 }
 
 .title-util-icon-only {
-  width: 36px;
+  width: 34px;
   padding: 0;
   justify-content: center;
-  font-size: 16px;
+  font-size: 15px;
 }
 
 .title-hero-brand {
   position: relative;
   z-index: 3;
   text-align: center;
-  margin-top: clamp(4px, 2vh, 22px);
-  margin-bottom: auto;
+  margin-top: clamp(2px, 1vh, 10px);
   padding: 0 8px;
 }
 
 .title-era-ribbon {
   display: inline-block;
-  font-size: clamp(10px, 1.5vw, 12px);
+  font-size: clamp(9.5px, 1.3vw, 11.5px);
   font-weight: 900;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.16em;
   color: #fde68a;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
-  padding: 3px 14px;
+  padding: 2px 12px;
   border-top: 1px solid rgba(253, 230, 138, 0.45);
   border-bottom: 1px solid rgba(253, 230, 138, 0.45);
-  background: rgba(11, 22, 42, 0.45);
-  margin-bottom: 10px;
+  background: rgba(11, 22, 42, 0.5);
+  margin-bottom: 5px;
 }
 
 .title-emblem-main {
   margin: 0;
   font-family: 'Dela Gothic One', 'M PLUS Rounded 1c', 'Hiragino Kaku Gothic ProN', sans-serif;
-  font-size: clamp(32px, 6.4vw, 62px);
+  font-size: clamp(26px, 5vw, 48px);
   line-height: 1.08;
   letter-spacing: 0.04em;
   color: #fffbeb;
-  -webkit-text-stroke: 2px #451a03;
+  -webkit-text-stroke: 1.8px #451a03;
   text-shadow:
-    0 4px 0 #78350f,
-    0 7px 0 #290e02,
-    0 14px 28px rgba(0, 0, 0, 0.78);
+    0 3px 0 #78350f,
+    0 6px 0 #290e02,
+    0 12px 24px rgba(0, 0, 0, 0.8);
 }
 
 .title-emblem-sub {
-  margin: 10px 0 0;
-  font-size: clamp(12.5px, 1.8vw, 15.5px);
+  margin: 5px 0 0;
+  font-size: clamp(11px, 1.5vw, 13.5px);
   font-weight: 800;
   color: #f1f5f9;
-  letter-spacing: 0.05em;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+  letter-spacing: 0.04em;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92);
+}
+
+/* Dedicated Solid Bottom Console Bar — NEVER overlaps the artwork above! */
+.title-console-bar {
+  position: relative;
+  z-index: 4;
+  flex: 0 0 auto;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  padding: 10px 14px max(12px, env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, #0d182d 0%, #070e1c 100%);
+  border-top: 2px solid rgba(251, 191, 36, 0.5);
+  box-shadow: 0 -10px 26px rgba(3, 7, 18, 0.72);
 }
 
 .title-menu-dock {
   position: relative;
-  z-index: 3;
-  width: min(94vw, 440px);
+  width: min(100%, 620px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 16px 18px 14px;
-  border-radius: 22px;
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.68) 0%, rgba(11, 18, 34, 0.88) 100%);
-  border: 1.5px solid rgba(253, 230, 138, 0.32);
-  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(10px);
+  gap: 8px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
 }
 
 .title-save-strip {
@@ -1401,12 +1441,12 @@ button.pill:active {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  padding: 6px 12px;
-  border-radius: 10px;
-  background: rgba(254, 243, 199, 0.14);
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: rgba(254, 243, 199, 0.12);
   border: 1px solid rgba(253, 230, 138, 0.28);
   color: #fef3c7;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
   text-align: center;
 }
@@ -1415,7 +1455,7 @@ button.pill:active {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
 }
 
 .title-btn-primary {
@@ -1424,16 +1464,16 @@ button.pill:active {
   align-items: center;
   justify-content: center;
   gap: 9px;
-  padding: 14px 20px;
-  border-radius: 14px;
+  padding: 12px 18px;
+  border-radius: 13px;
   border: 2px solid #fef08a;
   background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
   color: #ffffff;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 900;
   letter-spacing: 0.04em;
   cursor: pointer;
-  box-shadow: 0 5px 0 #7f1d1d, 0 10px 24px rgba(185, 28, 28, 0.42);
+  box-shadow: 0 4px 0 #7f1d1d, 0 8px 20px rgba(185, 28, 28, 0.42);
   transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
 }
 
@@ -1453,12 +1493,12 @@ button.pill:active {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 11px 18px;
-  border-radius: 13px;
+  padding: 10px 16px;
+  border-radius: 12px;
   border: 1.5px solid rgba(253, 230, 138, 0.55);
-  background: rgba(255, 251, 235, 0.92);
+  background: rgba(255, 251, 235, 0.94);
   color: #451a03;
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 900;
   cursor: pointer;
   box-shadow: 0 4px 0 #92400e;
@@ -1483,11 +1523,11 @@ button.pill:active {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 6px 14px;
-  font-size: 11.5px;
+  gap: 4px 12px;
+  font-size: 11px;
   font-weight: 800;
-  color: #cbd5e1;
-  padding-top: 2px;
+  color: #94a3b8;
+  padding-top: 1px;
 }
 
 /* =====================================================================
@@ -1680,10 +1720,13 @@ button.pill:active {
 }
 
 @media (min-width: 640px) {
+  .title-console-bar {
+    padding: 9px 18px max(10px, env(safe-area-inset-bottom));
+  }
   .title-menu-dock {
-    width: min(92vw, 560px);
-    padding: 12px 16px 10px;
-    gap: 8px;
+    width: min(94vw, 660px);
+    padding: 0;
+    gap: 7px;
   }
   .title-cmd-group {
     display: grid;
@@ -1694,45 +1737,49 @@ button.pill:active {
     grid-template-columns: 1fr;
   }
   .title-btn-primary {
-    padding: 12px 18px;
-    font-size: 16px;
+    padding: 10px 18px;
+    font-size: 15.5px;
   }
   .title-btn-secondary {
-    padding: 12px 14px;
+    padding: 10px 14px;
     font-size: 13.5px;
   }
 }
 
 @media (max-width: 600px) {
-  .title-screen {
-    padding: max(10px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+  .title-art-stage {
+    padding: max(8px, env(safe-area-inset-top)) 10px 8px;
+  }
+  .title-console-bar {
+    padding: 9px 12px max(12px, env(safe-area-inset-bottom));
   }
   .title-util-lbl {
     display: none;
   }
   .title-util-btn {
-    width: 34px;
-    height: 34px;
+    width: 32px;
+    height: 32px;
     padding: 0;
     justify-content: center;
-    font-size: 15px;
+    font-size: 14.5px;
   }
   .title-bgm-chip {
     font-size: 11px;
-    padding: 5px 10px;
+    padding: 4px 10px;
     max-width: 50vw;
   }
   .title-emblem-main {
     -webkit-text-stroke: 1.4px #451a03;
   }
   .title-menu-dock {
-    padding: 14px 14px 12px;
+    padding: 0;
+    gap: 7px;
   }
   .bgm-toast {
-    bottom: 62px;
+    bottom: 104px;
     left: 10px;
     font-size: 11px;
-    max-width: 82vw;
+    max-width: 86vw;
   }
 }
 
