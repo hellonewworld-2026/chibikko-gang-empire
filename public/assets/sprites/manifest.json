@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-02T00:10:00+00:00",
+  "generatedAt": "2026-12-02T13:15:00+00:00",
   "basePath": "./assets/sprites",
   "sources": {
     "nano_banana": {
@@ -16,6 +16,11 @@
       "count": 20,
       "updatedAt": "2026-12-01T09:23:05.672839+00:00",
       "blenderVersion": "4.2.3 LTS"
+    },
+    "triposr_blender_colab": {
+      "count": 1,
+      "updatedAt": "2026-12-02T13:15:00+00:00",
+      "blenderVersion": "4.2.3 LTS"
     }
   },
   "sprites": {
@@ -23,14 +28,14 @@
       "id": "boss_lv1",
       "path": "boss/boss_lv1_sheet.png",
       "category": "boss",
-      "source": "nano_banana_turnaround",
+      "source": "triposr_blender_colab",
       "width": 640,
       "height": 1536,
       "anchorX": 0.5,
-      "anchorY": 0.891,
-      "displayWidth": 51,
-      "displayHeight": 61,
-      "visibleWidth": 41,
+      "anchorY": 0.833,
+      "displayWidth": 59,
+      "displayHeight": 71,
+      "visibleWidth": 29,
       "visibleHeight": 48,
       "facingDefault": 1,
       "sheet": {
