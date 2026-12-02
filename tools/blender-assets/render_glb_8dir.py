@@ -17,7 +17,9 @@ import argparse
 import math
 import os
 import sys
+from collections import deque
 
+import bmesh
 import bpy
 from mathutils import Euler, Vector
 
@@ -35,7 +37,9 @@ def parse_args():
     parser.add_argument("--samples", type=int, default=24)
     parser.add_argument("--res-x", type=int, default=160)
     parser.add_argument("--res-y", type=int, default=192)
-    parser.add_argument("--yaw-offset-deg", type=float, default=0.0, help="Extra Z rotation in degrees to align front to -Y")
+    parser.add_argument("--pitch-deg", type=float, default=-90.0, help="X rotation in degrees (use -90 to stand TripoSR Z-up GLB upright)")
+    parser.add_argument("--yaw-offset-deg", type=float, default=-90.0, help="Extra Z rotation in degrees to align front to -Y (TripoSR GLB uses -90)")
+    parser.add_argument("--min-island-ratio", type=float, default=0.02, help="Drop disconnected mesh islands smaller than this fraction of total vertices")
     parser.add_argument("--target-height", type=float, default=1.65)
     return parser.parse_args(argv)
 
@@ -135,7 +139,62 @@ def ensure_vertex_color_material(obj):
     mesh.materials.append(mat)
 
 
-def import_and_normalize(model_path: str, target_height: float, yaw_offset_deg: float):
+def remove_small_islands(obj, min_ratio: float):
+    """Drop tiny disconnected debris islands (e.g. stray artifacts from reference crop)."""
+    if min_ratio <= 0.0 or not isinstance(obj.data, bpy.types.Mesh):
+        return
+    mesh = obj.data
+    total_verts = len(mesh.vertices)
+    if total_verts < 100:
+        return
+
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bm.verts.ensure_lookup_table()
+
+    visited = set()
+    islands = []
+    for v in bm.verts:
+        if v.index in visited:
+            continue
+        comp = []
+        q = deque([v])
+        visited.add(v.index)
+        while q:
+            cur = q.popleft()
+            comp.append(cur)
+            for edge in cur.link_edges:
+                other = edge.other_vert(cur)
+                if other.index not in visited:
+                    visited.add(other.index)
+                    q.append(other)
+        islands.append(comp)
+
+    if len(islands) <= 1:
+        bm.free()
+        return
+
+    threshold = max(1, int(total_verts * min_ratio))
+    drop_verts = []
+    for comp in islands:
+        if len(comp) < threshold:
+            drop_verts.extend(comp)
+
+    if drop_verts and len(drop_verts) < total_verts:
+        bmesh.ops.delete(bm, geom=drop_verts, context="VERTS")
+        bm.to_mesh(mesh)
+        mesh.update()
+        print(f"Cleaned {len(drop_verts)} stray debris vertices from {obj.name}")
+    bm.free()
+
+
+def import_and_normalize(
+    model_path: str,
+    target_height: float,
+    pitch_deg: float,
+    yaw_offset_deg: float,
+    min_island_ratio: float,
+):
     ext = os.path.splitext(model_path)[1].lower()
     if ext in (".glb", ".gltf"):
         bpy.ops.import_scene.gltf(filepath=model_path)
@@ -148,28 +207,48 @@ def import_and_normalize(model_path: str, target_height: float, yaw_offset_deg: 
     if not meshes:
         raise RuntimeError(f"No mesh objects found in {model_path}")
 
-    # Create parent pivot for clean centering & turntable animation
+    # Create hierarchy: CharPivot -> NormHolder -> YawHolder -> PitchHolder -> imported roots
     pivot = bpy.data.objects.new("CharPivot", None)
-    bpy.context.scene.collection.objects.link(pivot)
+    norm_holder = bpy.data.objects.new("NormHolder", None)
+    yaw_holder = bpy.data.objects.new("YawHolder", None)
+    pitch_holder = bpy.data.objects.new("PitchHolder", None)
+    for obj in (pivot, norm_holder, yaw_holder, pitch_holder):
+        bpy.context.scene.collection.objects.link(obj)
+    norm_holder.parent = pivot
+    yaw_holder.parent = norm_holder
+    pitch_holder.parent = yaw_holder
 
+    roots = [
+        o for o in bpy.context.scene.objects
+        if o.type in ("MESH", "EMPTY")
+        and o not in (pivot, norm_holder, yaw_holder, pitch_holder)
+        and o.parent is None
+    ]
     bpy.context.view_layer.update()
-    # Apply yaw alignment first on top-level imported objects
-    yaw_rad = math.radians(yaw_offset_deg)
-    roots = [o for o in bpy.context.scene.objects if o.type in ("MESH", "EMPTY") and o != pivot and o.parent is None]
     for r in roots:
-        r.rotation_euler.z += yaw_rad
-    bpy.context.view_layer.update()
+        mat_w = r.matrix_world.copy()
+        r.parent = pitch_holder
+        r.matrix_world = mat_w
 
-    # Compute world-space bounding box across all meshes
-    min_v = Vector((1e9, 1e9, 1e9))
-    max_v = Vector((-1e9, -1e9, -1e9))
+    # Stand TripoSR Z-up GLB upright (-90 deg around X) then rotate yaw around Z so front faces -Y
+    pitch_holder.rotation_euler = Euler((math.radians(pitch_deg), 0.0, 0.0), "XYZ")
+    yaw_holder.rotation_euler = Euler((0.0, 0.0, math.radians(yaw_offset_deg)), "XYZ")
+
     for m in meshes:
+        remove_small_islands(m, min_island_ratio)
         bpy.context.view_layer.objects.active = m
         try:
             bpy.ops.object.shade_smooth()
         except Exception:
             pass
         ensure_vertex_color_material(m)
+
+    bpy.context.view_layer.update()
+
+    # Compute world-space bounding box across all meshes AFTER upright orientation & debris cleanup
+    min_v = Vector((1e9, 1e9, 1e9))
+    max_v = Vector((-1e9, -1e9, -1e9))
+    for m in meshes:
         for corner in m.bound_box:
             wc = m.matrix_world @ Vector(corner)
             min_v.x = min(min_v.x, wc.x)
@@ -186,15 +265,6 @@ def import_and_normalize(model_path: str, target_height: float, yaw_offset_deg: 
     center_y = (min_v.y + max_v.y) * 0.5
     bottom_z = min_v.z
 
-    # Parent all top-level imported nodes under pivot, then shift/scale so feet sit at (0,0,0)
-    norm_holder = bpy.data.objects.new("NormHolder", None)
-    bpy.context.scene.collection.objects.link(norm_holder)
-    norm_holder.parent = pivot
-    for r in roots:
-        mat_w = r.matrix_world.copy()
-        r.parent = norm_holder
-        r.matrix_world = mat_w
-
     norm_holder.scale = (scale, scale, scale)
     norm_holder.location = (-center_x * scale, -center_y * scale, -bottom_z * scale)
     bpy.context.view_layer.update()
@@ -204,8 +274,9 @@ def import_and_normalize(model_path: str, target_height: float, yaw_offset_deg: 
 def render_8dir_4frame(pivot, out_dir: str, asset_id: str):
     os.makedirs(out_dir, exist_ok=True)
     scene = bpy.context.scene
-    # Directions ordered clockwise starting from South/Front (facing camera at -Y):
-    # 0:S, 1:SE, 2:E, 3:NE, 4:N, 5:NW, 6:W, 7:SW
+    # Directions matching spriteRenderer.ts (facing camera at -Y when d=0):
+    # 0:S (-Y), 1:SE (+X,-Y), 2:E (+X), 3:NE (+X,+Y), 4:N (+Y), 5:NW (-X,+Y), 6:W (-X), 7:SW (-X,-Y)
+    # In Blender Z-up, rotating (0, -1, 0) by +angle around +Z yields (+sin(angle), -cos(angle), 0).
     frame_poses = [
         (0.0, 0.0, 1.00, 1.00),     # frame 0: neutral
         (0.07, 0.06, 0.97, 1.03),   # frame 1: stride bob A
@@ -215,7 +286,7 @@ def render_8dir_4frame(pivot, out_dir: str, asset_id: str):
     for d in range(8):
         angle = d * (math.pi / 4.0)
         for f, (tilt, dz, sx, sz) in enumerate(frame_poses):
-            pivot.rotation_euler = Euler((0.0, tilt, -angle), "XYZ")
+            pivot.rotation_euler = Euler((0.0, tilt, angle), "XYZ")
             pivot.location = (0.0, 0.0, dz)
             pivot.scale = (sx, sx, sz)
             scene.render.filepath = os.path.join(out_dir, f"{asset_id}_d{d}_f{f}.png")
@@ -226,7 +297,13 @@ def main():
     args = parse_args()
     clear_scene()
     setup_studio(args.samples, args.res_x, args.res_y)
-    pivot = import_and_normalize(args.model, args.target_height, args.yaw_offset_deg)
+    pivot = import_and_normalize(
+        args.model,
+        args.target_height,
+        args.pitch_deg,
+        args.yaw_offset_deg,
+        args.min_island_ratio,
+    )
     render_8dir_4frame(pivot, args.out, args.id)
     print(f"Rendered 8x4 turntable frames for {args.id} -> {args.out}")
 
