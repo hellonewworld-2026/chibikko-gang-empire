@@ -816,7 +816,8 @@ export function drawRivalCamp(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  const drew = drawManagedSprite(ctx, assets, def.spriteId, {
+  const campSpriteId = state.hqLevel === 1 ? 'env_rival_camp_era1' : def.spriteId;
+  const drew = drawManagedSprite(ctx, assets, campSpriteId, {
     x: 0,
     y: 12,
     alpha: camp.cleared ? 0.45 : 1,

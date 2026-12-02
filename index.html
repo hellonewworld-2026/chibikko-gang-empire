@@ -68,6 +68,9 @@
               <span id="val-daynight-mini">❄️</span>
               <span class="status-caret">▾</span>
             </button>
+            <button id="btn-help" class="icon-btn icon-btn-sm" type="button" aria-label="遊び方・ヘルプ" title="遊び方・ヘルプ">
+              ❓
+            </button>
             <button id="btn-mute" class="icon-btn icon-btn-sm" type="button" aria-label="サウンド切替" title="サウンド切替">
               🔊
             </button>
@@ -217,6 +220,67 @@
             <button id="btn-confirm-reset" class="start-btn" type="button">最初からやり直す</button>
             <button id="btn-cancel-reset" class="secondary-btn" type="button">キャンセル</button>
           </div>
+        </div>
+      </section>
+
+      <!-- Gameplay Help Modal -->
+      <section class="modal-backdrop hidden" id="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title">
+        <div class="modal-card modal-wide">
+          <div class="modal-header">
+            <div>
+              <h2 id="help-title">📖 遊び方・ヘルプ</h2>
+              <p class="modal-sub">移動するだけで採集・建設・狩り・救出がすべて自動で行われます！</p>
+            </div>
+            <button id="btn-close-help" class="close-btn" type="button" aria-label="閉じる">✕</button>
+          </div>
+          <div class="help-list">
+            <div class="help-item">
+              <div class="help-ico">🎒</div>
+              <div>
+                <div class="help-title">手持ち素材と保管（テントに置く必要はありません！）</div>
+                <div class="help-body">
+                  拾った素材は背中に積まれます（上部の <strong>0/12</strong> が手持ち上限）。満タンになったら<strong>中央の焚き火に近づくだけで自動保管</strong>されます。建設や雪かきパッドでは<strong>手持ち＋保管分から自動で消費</strong>されるため、テントへ運ぶ必要はありません。
+                </div>
+              </div>
+            </div>
+            <div class="help-item">
+              <div class="help-ico">🏗️</div>
+              <div>
+                <div class="help-title">建設・雪かき・焚き火 Lvアップ</div>
+                <div class="help-body">
+                  点線の四角パッドの上に立つだけで必要素材を自動投入します（<strong>緑＝足りている／赤＝不足</strong>）。焚き火を Lv.2 以上にするには、<strong>焚き火のすぐ下の「🔥 焚き火 Lv.2」パッド</strong>に立ってください。
+                </div>
+              </div>
+            </div>
+            <div class="help-item">
+              <div class="help-ico">🦌</div>
+              <div>
+                <div class="help-title">野生動物の狩り（🍖生肉・🦴毛皮）</div>
+                <div class="help-body">
+                  東などの雪原を開拓すると<strong>雪ウサギ・雪イノシシ・氷オオカミ・子マンモス</strong>が出現します。近づくと自動で攻撃して倒し、<strong>🍖生肉</strong>と<strong>🦴毛皮</strong>を獲得できます。
+                </div>
+              </div>
+            </div>
+            <div class="help-item">
+              <div class="help-ico">🧊</div>
+              <div>
+                <div class="help-title">仲間の救出と住居上限（👥）</div>
+                <div class="help-body">
+                  氷に閉じ込められた仲間に近づくと解凍して味方になり、自動で素材を集めて焚き火へ運んでくれます。仲間の人数上限は<strong>「わらテント」建設</strong>や<strong>焚き火 Lvアップ</strong>で増えます。
+                </div>
+              </div>
+            </div>
+            <div class="help-item">
+              <div class="help-ico">🔥</div>
+              <div>
+                <div class="help-title">寒さ対策・ボス強化（⚡）・技術研究（🔬）</div>
+                <div class="help-body">
+                  薪（🪵）を持って焚き火に近づくと燃料が回復します。<strong>石器工房</strong>を建てると右下の「⚡強化」、<strong>焚き火 Lv.2</strong>で「🔬研究」が解禁され、上部の素材アイコンをタップすると入手場所へ矢印で案内します。
+                </div>
+              </div>
+            </div>
+          </div>
+          <button id="btn-close-help-bottom" class="start-btn" type="button">ゲームに戻る</button>
         </div>
       </section>
     </main>

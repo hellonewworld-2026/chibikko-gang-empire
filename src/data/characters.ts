@@ -45,6 +45,7 @@ export type EnemyArchetype = (typeof ENEMY_ARCHETYPES)[number];
 export interface EnemyArchetypeDef {
   readonly id: EnemyArchetype;
   readonly name: string;
+  readonly primitiveName: string;
   readonly spriteId: `enemy_${EnemyArchetype}`;
   readonly zone: 2 | 3 | 4;
   readonly isMiniBoss: boolean;
@@ -56,6 +57,8 @@ export interface EnemyArchetypeDef {
   readonly bountyCash: number;
   readonly dropItem: CarryItemId;
   readonly dropAmount: number;
+  readonly primitiveDropItem: CarryItemId;
+  readonly primitiveDropAmount: number;
   readonly hatColor: string;
   readonly jacketColor: string;
   readonly scale: number;
@@ -243,6 +246,7 @@ export const ENEMIES: Readonly<Record<EnemyArchetype, EnemyArchetypeDef>> = {
   punk_boy: {
     id: 'punk_boy',
     name: 'リーゼント少年',
+    primitiveName: '石槍の蛮族',
     spriteId: 'enemy_punk_boy',
     zone: 2,
     isMiniBoss: false,
@@ -254,6 +258,8 @@ export const ENEMIES: Readonly<Record<EnemyArchetype, EnemyArchetypeDef>> = {
     bountyCash: 18,
     dropItem: 'wood',
     dropAmount: 2,
+    primitiveDropItem: 'wood',
+    primitiveDropAmount: 4,
     hatColor: '#7c3aed',
     jacketColor: '#312e81',
     scale: 0.96,
@@ -261,6 +267,7 @@ export const ENEMIES: Readonly<Record<EnemyArchetype, EnemyArchetypeDef>> = {
   sukeban: {
     id: 'sukeban',
     name: 'スケバン少女',
+    primitiveName: '獣皮の女戦士',
     spriteId: 'enemy_sukeban',
     zone: 2,
     isMiniBoss: false,
@@ -272,6 +279,8 @@ export const ENEMIES: Readonly<Record<EnemyArchetype, EnemyArchetypeDef>> = {
     bountyCash: 24,
     dropItem: 'scrap',
     dropAmount: 2,
+    primitiveDropItem: 'fur',
+    primitiveDropAmount: 2,
     hatColor: '#be123c',
     jacketColor: '#1e1b4b',
     scale: 0.96,
@@ -279,6 +288,7 @@ export const ENEMIES: Readonly<Record<EnemyArchetype, EnemyArchetypeDef>> = {
   elite_thug: {
     id: 'elite_thug',
     name: '武装精鋭チンピラ',
+    primitiveName: '骨兜の重戦士',
     spriteId: 'enemy_elite_thug',
     zone: 3,
     isMiniBoss: false,
@@ -290,6 +300,8 @@ export const ENEMIES: Readonly<Record<EnemyArchetype, EnemyArchetypeDef>> = {
     bountyCash: 48,
     dropItem: 'scrap',
     dropAmount: 4,
+    primitiveDropItem: 'stone',
+    primitiveDropAmount: 4,
     hatColor: '#059669',
     jacketColor: '#1f2937',
     scale: 1.08,
@@ -297,6 +309,7 @@ export const ENEMIES: Readonly<Record<EnemyArchetype, EnemyArchetypeDef>> = {
   rival_boss: {
     id: 'rival_boss',
     name: 'ライバル組長',
+    primitiveName: '北のマンモス族長',
     spriteId: 'enemy_rival_boss',
     zone: 3,
     isMiniBoss: true,
@@ -308,11 +321,18 @@ export const ENEMIES: Readonly<Record<EnemyArchetype, EnemyArchetypeDef>> = {
     bountyCash: 120,
     dropItem: 'ice',
     dropAmount: 5,
+    primitiveDropItem: 'fur',
+    primitiveDropAmount: 8,
     hatColor: '#b45309',
     jacketColor: '#eab308',
     scale: 1.28,
   },
 };
+
+export function getEnemyDisplayName(archetype: EnemyArchetype, hqLevel: number): string {
+  const def = ENEMIES[archetype];
+  return hqLevel === 1 ? def.primitiveName : def.name;
+}
 
 export const ENEMY_LIST: readonly EnemyArchetypeDef[] = ENEMY_ARCHETYPES.map((id) => ENEMIES[id]);
 

@@ -180,6 +180,7 @@ export interface RivalCampEnemySpawn {
 export interface RivalCampDef {
   readonly id: string;
   readonly name: string;
+  readonly primitiveName?: string;
   readonly zone: 2 | 3 | 4;
   readonly x: number;
   readonly y: number;
@@ -190,6 +191,7 @@ export interface RivalCampDef {
   readonly enemies: readonly RivalCampEnemySpawn[];
   readonly clearBonusCash: number;
   readonly clearBonusItems: CarryItemYieldMap;
+  readonly primitiveClearBonusItems?: CarryItemYieldMap;
 }
 
 export interface ZoneDef {

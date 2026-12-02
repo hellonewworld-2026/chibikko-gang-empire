@@ -34,6 +34,7 @@ export class ModalController {
   private readonly elVictoryModal = document.getElementById('victory-modal')!;
   private readonly elVictoryStats = document.getElementById('victory-stats')!;
   private readonly elResetModal = document.getElementById('reset-modal')!;
+  private readonly elHelpModal = document.getElementById('help-modal')!;
 
   public constructor(cb: ModalCallbacks) {
     this.cb = cb;
@@ -45,7 +46,8 @@ export class ModalController {
       !this.elUpgradeModal.classList.contains('hidden') ||
       !this.elDoctrineModal.classList.contains('hidden') ||
       !this.elVictoryModal.classList.contains('hidden') ||
-      !this.elResetModal.classList.contains('hidden')
+      !this.elResetModal.classList.contains('hidden') ||
+      !this.elHelpModal.classList.contains('hidden')
     );
   }
 
@@ -130,6 +132,7 @@ export class ModalController {
     this.elDoctrineModal.classList.add('hidden');
     this.elVictoryModal.classList.add('hidden');
     this.elResetModal.classList.add('hidden');
+    this.elHelpModal.classList.add('hidden');
   }
 
   private selectDoctrine(tier: DoctrinePerkTier, path: EmpirePath): void {
@@ -301,6 +304,20 @@ export class ModalController {
     this.btnTabTech.addEventListener('click', () => {
       this.activeTab = 'tech';
       this.refreshUpgradeModal();
+    });
+
+    document.getElementById('btn-help')!.addEventListener('click', () => {
+      sound.unlock();
+      this.elHelpModal.classList.remove('hidden');
+    });
+    document.getElementById('btn-close-help')!.addEventListener('click', () => {
+      this.elHelpModal.classList.add('hidden');
+    });
+    document.getElementById('btn-close-help-bottom')!.addEventListener('click', () => {
+      this.elHelpModal.classList.add('hidden');
+    });
+    this.elHelpModal.addEventListener('click', (e) => {
+      if (e.target === this.elHelpModal) this.elHelpModal.classList.add('hidden');
     });
 
     document.getElementById('btn-reset')!.addEventListener('click', () => {

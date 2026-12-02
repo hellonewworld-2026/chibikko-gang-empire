@@ -1135,3 +1135,42 @@ button.pill:active {
   border-color: #f87171 !important;
   color: #fecaca !important;
 }
+
+/* Gameplay Help Modal */
+.help-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.help-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1.5px solid #ead2a8;
+  text-align: left;
+}
+
+.help-ico {
+  font-size: 20px;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.help-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: #451a03;
+  margin-bottom: 2px;
+}
+
+.help-body {
+  font-size: 12px;
+  line-height: 1.48;
+  color: #573619;
+}
+
