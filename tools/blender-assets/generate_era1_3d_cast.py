@@ -157,13 +157,13 @@ def build_humanoid_3d(spec: dict):
 
     wtype = spec.get("weapon", "club")
     if wtype == "spear":
-        add_part("cyl", "spear_shaft", (0.50, -0.06, 0.85), (0.04, 0.04, 0.68), wood, parent=parts["arm_r"])
-        add_part("cone", "spear_tip", (0.50, -0.06, 1.62), (0.10, 0.06, 0.18), stone, parent=parts["arm_r"])
+        add_part("cyl", "spear_shaft", (0.50, -0.06, 0.85), (0.04, 0.04, 0.68), wood, parent=root)
+        add_part("cone", "spear_tip", (0.50, -0.06, 1.62), (0.10, 0.06, 0.18), stone, parent=root)
     elif wtype == "hammer":
-        add_part("cyl", "ham_shaft", (0.52, -0.10, 0.72), (0.05, 0.05, 0.56), wood, rot=(0.4, 0, 0), parent=parts["arm_r"])
-        add_part("cube", "ham_head", (0.52, -0.28, 1.20), (0.24, 0.18, 0.18), stone, parent=parts["arm_r"])
+        add_part("cyl", "ham_shaft", (0.52, -0.10, 0.72), (0.05, 0.05, 0.56), wood, rot=(0.4, 0, 0), parent=root)
+        add_part("cube", "ham_head", (0.52, -0.28, 1.20), (0.24, 0.18, 0.18), stone, parent=root)
     else:
-        add_part("cone", "club", (0.48, -0.08, 0.86), (0.11, 0.11, 0.34), wood, rot=(math.pi, 0, 0), parent=parts["arm_r"])
+        add_part("cone", "club", (0.48, -0.08, 0.86), (0.11, 0.11, 0.34), wood, rot=(math.pi, 0, 0), parent=root)
 
     return root, parts
 
@@ -212,9 +212,14 @@ def build_wildlife_3d(spec: dict):
 def render_turntable_frames(root, parts, out_dir: str, asset_id: str, export_glb: bool):
     os.makedirs(out_dir, exist_ok=True)
     if export_glb:
+        bpy.ops.object.select_all(action="DESELECT")
+        root.select_set(True)
+        for child in root.children_recursive:
+            child.select_set(True)
         bpy.ops.export_scene.gltf(
             filepath=os.path.join(out_dir, f"{asset_id}.glb"),
             export_format="GLB",
+            use_selection=True,
         )
 
     scene = bpy.context.scene
