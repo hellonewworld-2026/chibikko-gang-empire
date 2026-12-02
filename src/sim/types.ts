@@ -32,6 +32,8 @@ export interface FacilityState {
   pendingStone: number;
   pendingMeat: number;
   pendingFur: number;
+  pendingScrap: number;
+  pendingIce: number;
   flashTimer: number;
 }
 
@@ -361,6 +363,8 @@ export interface GameState {
   raidBannerTimer: number;
   wildlifeSpawnTimer: number;
   resourceSpeedMult: number;
+  remoteStreamTimer: number;
+  droneCooldown: number;
   blizzardTimer: number;
   blizzardActiveTimer: number;
   goldenCrateTimer: number;

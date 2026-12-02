@@ -105,9 +105,10 @@ export function drawConstructionPads(
       );
     }
   } else if (isHqUpgradeReadyToShow(state)) {
-    // HQ Era Upgrade Pad (only shows in Era 1 once all 5 Era 2 conditions are met!)
+    // HQ Era Upgrade Pad (Era 1..5 -> Next Era; Era 6 -> Crown Monument Victory!)
     const hqDef = getStage1HqDef(state.hqLevel);
-    const nextDef = getStage1HqDef((state.hqLevel + 1) as typeof state.hqLevel);
+    const isMonument = state.hqLevel >= state.stage.hqEras.length;
+    const nextDef = isMonument ? hqDef : getStage1HqDef((state.hqLevel + 1) as typeof state.hqLevel);
     const rem = getRemainingCost(hqDef.upgradeCost, state.hqPaid);
     const progress = computeCostProgress(hqDef.upgradeCost, state.hqPaid);
     drawSinglePad(
@@ -115,7 +116,9 @@ export function drawConstructionPads(
       state,
       state.stage.hqPadX,
       state.stage.hqPadY,
-      `👑 Era ${nextDef.level} ${nextDef.eraName}`,
+      isMonument
+        ? '👑 王冠モニュメント（帝国完成）'
+        : `👑 Era ${nextDef.level} ${nextDef.eraName}`,
       rem,
       progress,
       pulse,
@@ -618,6 +621,18 @@ export function drawFacilityPile(
     const stacks = Math.min(5, Math.max(1, Math.ceil(fs.pendingFur / 2)));
     for (let i = 0; i < stacks; i++) {
       drawItemIconWorld(ctx, assets, 'fur', 6, -i * 4.5 + bob, 0.95);
+    }
+  }
+  if (fs.pendingScrap >= 1) {
+    const stacks = Math.min(6, Math.max(1, Math.ceil(fs.pendingScrap / 3)));
+    for (let i = 0; i < stacks; i++) {
+      drawItemIconWorld(ctx, assets, 'scrap', -4, -i * 4.5 + bob, 1.0);
+    }
+  }
+  if (fs.pendingIce >= 1) {
+    const stacks = Math.min(6, Math.max(1, Math.ceil(fs.pendingIce / 3)));
+    for (let i = 0; i < stacks; i++) {
+      drawItemIconWorld(ctx, assets, 'ice', 5, -i * 4.5 + bob, 1.0);
     }
   }
 

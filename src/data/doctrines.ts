@@ -103,7 +103,7 @@ export const DOCTRINES: Readonly<Record<EmpirePath, DoctrineDef>> = {
     secondaryGlowColor: '#ec4899',
     pavingColor: '#eab308',
     decorSummary: 'ネオン看板・黄金カーペット舗装・カラフル提灯・老若男女モブ大行列',
-    tierTitles: ['路地裏の商人王', 'ネオン歓楽街の支配者', '黄金ネオン商業皇帝'],
+    tierTitles: ['古代アゴラの商人王', '赤レンガ商業街の覇者', '黄金軌道商業皇帝'],
     dominantBonus: {
       shopIncomeMult: 1.35,
       customerSpeedMult: 1.35,
@@ -114,7 +114,7 @@ export const DOCTRINES: Readonly<Record<EmpirePath, DoctrineDef>> = {
       {
         tier: 1,
         unlockHqLevel: 2,
-        name: '路地裏ネオン呼び込み',
+        name: 'アゴラ交易の商才',
         description: '店舗収益+12%・来客スピード+15%',
         scorePoints: 35,
         bonusDelta: { shopIncomeMult: 1.12, customerSpeedMult: 1.15 },
@@ -122,16 +122,16 @@ export const DOCTRINES: Readonly<Record<EmpirePath, DoctrineDef>> = {
       {
         tier: 2,
         unlockHqLevel: 4,
-        name: '黄金カーペット歓楽街',
-        description: '店舗収益+24%・ボスタイム収益+25%・余剰売却+35%',
+        name: '赤レンガ商業街の覇者',
+        description: '店舗収益+24%・ボスタイム収益+25%・氷採集ボーナス+35%',
         scorePoints: 55,
         bonusDelta: { shopIncomeMult: 1.24, bossTimeIncomeMult: 1.25, surplusSellMult: 1.35 },
       },
       {
         tier: 3,
         unlockHqLevel: 6,
-        name: '黄金商業メガポリス奥義',
-        description: '店舗収益+35%・来客速度+35%・ボスタイム収益+35%・余剰売却+50%',
+        name: '黄金軌道商業メガポリス奥義',
+        description: '店舗収益+35%・来客速度+35%・ボスタイム収益+35%・氷ボーナス+50%',
         scorePoints: 80,
         bonusDelta: {
           shopIncomeMult: 1.35,
@@ -153,8 +153,8 @@ export const DOCTRINES: Readonly<Record<EmpirePath, DoctrineDef>> = {
     nightGlowColor: '#ef4444',
     secondaryGlowColor: '#991b1b',
     pavingColor: '#64748b',
-    decorSummary: '装甲鉄門・真紅のギャング旗・監視塔＆赤サーチライト・防衛バリケード',
-    tierTitles: ['鉄拳の番長', '鉄血要塞の総長', '無敵の武闘皇帝'],
+    decorSummary: '装甲鉄門・真紅の軍旗・監視塔＆赤サーチライト・防衛バリケード',
+    tierTitles: ['青銅の盾将軍', '鉄血要塞の総督', '無敵の武闘皇帝'],
     dominantBonus: {
       combatAttackMult: 1.4,
       maxHpMult: 1.4,
@@ -166,7 +166,7 @@ export const DOCTRINES: Readonly<Record<EmpirePath, DoctrineDef>> = {
       {
         tier: 1,
         unlockHqLevel: 2,
-        name: '鉄拳シマの掟',
+        name: '青銅の盾と防人の掟',
         description: '攻撃力+15%・最大HP+15%・敵撃破ドロップ1.35倍',
         scorePoints: 35,
         bonusDelta: { combatAttackMult: 1.15, maxHpMult: 1.15, enemyDropMult: 1.35 },
@@ -174,7 +174,7 @@ export const DOCTRINES: Readonly<Record<EmpirePath, DoctrineDef>> = {
       {
         tier: 2,
         unlockHqLevel: 4,
-        name: '真紅の防衛要塞網',
+        name: '鉄血要塞と近代砲列網',
         description: '攻撃力+28%・砲台火力+25%・砲台射程+18%・敵ドロップ1.65倍',
         scorePoints: 55,
         bonusDelta: {
@@ -187,7 +187,7 @@ export const DOCTRINES: Readonly<Record<EmpirePath, DoctrineDef>> = {
       {
         tier: 3,
         unlockHqLevel: 6,
-        name: '鉄血覇王の軍団奥義',
+        name: 'パワード鉄血覇王の軍団奥義',
         description: '攻撃力+40%・最大HP+40%・砲台火力+35%・射程+25%・敵ドロップ2倍',
         scorePoints: 80,
         bonusDelta: {
@@ -212,7 +212,7 @@ export const DOCTRINES: Readonly<Record<EmpirePath, DoctrineDef>> = {
     secondaryGlowColor: '#f59e0b',
     pavingColor: '#78716c',
     decorSummary: '蒸気煙突・暖房パイプ網・資材クレーン・オレンジ作業投光器',
-    tierTitles: ['路地裏の親方', '蒸気工業の覇者', '超重機開拓皇帝'],
+    tierTitles: ['古代土木の大棟梁', '蒸気工業の覇者', '超重機ナノ開拓皇帝'],
     dominantBonus: {
       carryCapacityMult: 1.3,
       harvestSpeedMult: 1.3,
@@ -225,16 +225,16 @@ export const DOCTRINES: Readonly<Record<EmpirePath, DoctrineDef>> = {
       {
         tier: 1,
         unlockHqLevel: 2,
-        name: '重積載フレーム',
-        description: '積載上限+12%・採集速度+12%・暖房圏+10%',
+        name: '古代土木と石柱建築術',
+        description: '採集収穫量+12%・採集速度+12%・暖房圏+10%',
         scorePoints: 35,
         bonusDelta: { carryCapacityMult: 1.12, harvestSpeedMult: 1.12, warmRadiusMult: 1.1 },
       },
       {
         tier: 2,
         unlockHqLevel: 4,
-        name: '蒸気パイプ暖房＆自動生産',
-        description: '障害物撤去+22%・暖房圏+20%・自動回収+25%・資源復活-15%',
+        name: '蒸気機関と自動工場網',
+        description: '障害物撤去+22%・暖房圏+20%・自動生産+25%・資源復活-15%',
         scorePoints: 55,
         bonusDelta: {
           obstacleClearMult: 1.22,
@@ -246,8 +246,8 @@ export const DOCTRINES: Readonly<Record<EmpirePath, DoctrineDef>> = {
       {
         tier: 3,
         unlockHqLevel: 6,
-        name: '超重機開拓マスタリー奥義',
-        description: '積載/採集/開拓/暖房+30%・自動回収+35%・資源復活-25%',
+        name: '超重機ナノ開拓マスタリー奥義',
+        description: '収穫量/採集/開拓/暖房+30%・自動生産+35%・資源復活-25%',
         scorePoints: 80,
         bonusDelta: {
           carryCapacityMult: 1.3,

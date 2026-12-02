@@ -1,6 +1,6 @@
 import type { GameSettings } from '../core/settings';
 import { DOCTRINES } from '../data/doctrines';
-import type { ItemId } from '../data/items';
+import { getItemDisplayLabel, type ItemId } from '../data/items';
 import { getStage1HqDef } from '../data/stages/stage1_snowlot';
 import { TOOLS } from '../data/tools';
 import { UPGRADES } from '../data/upgrades';
@@ -18,7 +18,6 @@ import { getTotalItemCount } from '../sim/stack';
 import {
   checkBossUpgradeEligibility,
   getNextObjective,
-  getPlayerMaxCarry,
   getPlayerToolTier,
 } from '../sim/state';
 import { hasAffordableTech } from '../sim/tech';
@@ -27,7 +26,7 @@ import type { GameState } from '../sim/types';
 export interface HudElements {
   elWoodPill: HTMLElement;
   elWood: HTMLElement;
-  elCarry: HTMLElement;
+  elCarry: HTMLElement | null;
   elStonePill: HTMLElement;
   elStone: HTMLElement;
   elMeatPill: HTMLElement;
@@ -118,7 +117,7 @@ export function queryHudElements(cb?: HudCallbacks): HudElements {
   return {
     elWoodPill,
     elWood: byId('val-wood'),
-    elCarry: byId('val-carry'),
+    elCarry: document.getElementById('val-carry'),
     elStonePill,
     elStone: byId('val-stone'),
     elMeatPill,
@@ -182,7 +181,17 @@ export function syncHud(
   const totalIce = getTotalItemCount(state.inventory, state.player.carriedStack, 'ice');
 
   hud.elWood.textContent = String(totalWood);
-  hud.elCarry.textContent = `${state.player.carriedStack.length}/${getPlayerMaxCarry(state)}`;
+  // Unlimited carry: hide legacy carry cap readout cleanly
+  if (hud.elCarry) {
+    hud.elCarry.classList.add('hidden');
+  }
+  hud.elWoodPill.title = `${getItemDisplayLabel('wood', state.hqLevel).name}（上限なし・タップで入手場所を案内）`;
+  hud.elStonePill.title = `${getItemDisplayLabel('stone', state.hqLevel).name}（タップで入手場所を案内）`;
+  hud.elMeatPill.title = `${getItemDisplayLabel('meat', state.hqLevel).name}（タップで入手場所を案内）`;
+  hud.elFurPill.title = `${getItemDisplayLabel('fur', state.hqLevel).name}（タップで入手場所を案内）`;
+  hud.elScrapPill.title = getItemDisplayLabel('scrap', state.hqLevel).name;
+  hud.elIcePill.title = getItemDisplayLabel('ice', state.hqLevel).name;
+  hud.elCashPill.title = getItemDisplayLabel('cash', state.hqLevel).name;
 
   // Highlight whichever pill is actively guiding the compass
   hud.elWoodPill.classList.toggle('pill-guide-active', state.resourceGuideItemId === 'wood');

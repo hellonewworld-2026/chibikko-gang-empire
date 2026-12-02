@@ -242,6 +242,34 @@ export function drawPlayerBoss(
     ctx.fillRect(-barW / 2, barY + 3.4, barW * wRatio, 2.8);
   }
 
+  // Era 5+ Signature Visual: Orbiting Cyber Companion Drone
+  if (state.hqLevel >= 5) {
+    const orbitA = state.time * 2.6;
+    const dx = Math.cos(orbitA) * 28;
+    const dy = -34 + Math.sin(orbitA * 1.4) * 6;
+    ctx.save();
+    ctx.translate(dx, dy);
+    // Soft cyan thruster glow
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.34)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+    ctx.fill();
+    // Sleek drone chassis
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 6.5, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Glowing lens eye
+    ctx.fillStyle = state.hqLevel >= 6 ? '#facc15' : '#67e8f9';
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 

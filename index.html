@@ -26,8 +26,8 @@
         <header class="hud-top hud-top-minimal">
           <div class="hud-left-col">
             <div class="hud-resources hud-res-compact" aria-live="polite">
-              <button type="button" class="pill pill-sm pill-wood" id="pill-wood" data-item="wood" title="木材・薪（タップで入手場所を表示）">
-                <span>🪵</span><span id="val-wood">0</span><span class="pill-sub" id="val-carry">0/14</span>
+              <button type="button" class="pill pill-sm pill-wood" id="pill-wood" data-item="wood" title="木材・薪（無限所持・タップで入手場所を表示）">
+                <span>🪵</span><span id="val-wood">0</span><span class="pill-sub hidden" id="val-carry">∞</span>
               </button>
               <button type="button" class="pill pill-sm pill-stone hidden" id="pill-stone" data-item="stone" title="石材（タップで入手場所を表示）">
                 <span>🪨</span><span id="val-stone">0</span>
@@ -222,9 +222,9 @@
 
           <!-- Compact Sculpted Title Emblem strictly in the upper starry sky -->
           <header class="title-hero-brand">
-            <div class="title-era-ribbon">ERA 1 原始の砦 ── ERA 6 近未来ネオ帝国</div>
+            <div class="title-era-ribbon">原始 → 古代 → 中世 → 近代 → 現代 → 近未来</div>
             <h1 class="title-emblem-main">ちびっこギャング帝国</h1>
-            <p class="title-emblem-sub">極寒の焚き火と木柵の砦から、6時代と5系統の帝国を築け</p>
+            <p class="title-emblem-sub">極寒の焚き火から、6つの歴史時代と5系統の帝国を築け</p>
           </header>
         </div>
 
@@ -439,9 +439,9 @@
             <div class="help-item">
               <div class="help-ico">🎒</div>
               <div>
-                <div class="help-title">手持ち素材と保管（テントに置く必要はありません！）</div>
+                <div class="help-title">無限所持＆自動倉庫収納（焚き火へ運ぶ必要なし！）</div>
                 <div class="help-body">
-                  拾った素材は背中に積まれます（上部の <strong>0/12</strong> が手持ち上限）。満タンになったら<strong>中央の焚き火に近づくだけで自動保管</strong>されます。建設や雪かきパッドでは<strong>手持ち＋保管分から自動で消費</strong>されるため、テントへ運ぶ必要はありません。
+                  主人公は<strong>資源をいくらでも無限に所持</strong>できます！拾った素材はその場で即座に倉庫へ収納されるため、<strong>いちいち焚き火やテントへ持ち帰る必要はありません</strong>。建設・雪かき・強化では所持分から自動で消費されます。
                 </div>
               </div>
             </div>

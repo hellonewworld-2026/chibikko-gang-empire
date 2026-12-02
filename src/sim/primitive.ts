@@ -62,8 +62,8 @@ export interface Era2RequirementStatus {
 export const BONFIRE_UPGRADE_COSTS: Readonly<Record<1 | 2 | 3 | 4, ItemCostMap>> = {
   1: { wood: 32, stone: 12 },
   2: { wood: 95, stone: 60, meat: 24 },
-  3: { wood: 220, stone: 170, fur: 70, meat: 80 },
-  4: { wood: 420, stone: 340, fur: 150, meat: 175 },
+  3: { wood: 240, stone: 185, fur: 80, meat: 90 },
+  4: { wood: 480, stone: 390, fur: 175, meat: 200 },
 };
 
 export const BONFIRE_HEAT_TILES: Readonly<Record<BonfireLevel, number>> = {

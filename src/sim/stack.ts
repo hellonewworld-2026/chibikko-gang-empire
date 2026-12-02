@@ -1,5 +1,8 @@
 import type { CarryItemId, ItemId, ItemInventory } from '../data/items';
 
+/** Maximum number of visual tokens shown swaying on the Boss's 2.5D backpack (purely cosmetic). */
+export const COSMETIC_BACKPACK_CAP = 8;
+
 export function countItemInStack(stack: readonly CarryItemId[], item: CarryItemId): number {
   let count = 0;
   for (let i = 0; i < stack.length; i++) {
@@ -8,15 +11,16 @@ export function countItemInStack(stack: readonly CarryItemId[], item: CarryItemI
   return count;
 }
 
+/**
+ * Single source of truth for player resources: `inventory` holds all gathered items directly
+ * with unlimited capacity, while `player.carriedStack` is a purely cosmetic backpack trail.
+ */
 export function getTotalItemCount(
   inventory: Readonly<ItemInventory>,
-  stack: readonly CarryItemId[],
+  _stack: readonly CarryItemId[],
   item: ItemId
 ): number {
-  if (item === 'cash') {
-    return inventory.cash;
-  }
-  return inventory[item] + countItemInStack(stack, item);
+  return inventory[item];
 }
 
 export function pushToStack(
@@ -29,6 +33,32 @@ export function pushToStack(
   return true;
 }
 
+/**
+ * Unlimited-carry direct storage: adds `amount` immediately to `inventory[item]` and
+ * appends up to 3 visual tokens to the cosmetic backpack trail (capped at COSMETIC_BACKPACK_CAP).
+ */
+export function addDirectToInventory(
+  cosmeticStack: CarryItemId[],
+  inventory: ItemInventory,
+  item: CarryItemId,
+  amount: number
+): number {
+  const safeAmt = Math.max(0, Math.floor(amount));
+  if (safeAmt <= 0) return 0;
+  inventory[item] += safeAmt;
+  const visualCount = Math.min(3, safeAmt);
+  for (let i = 0; i < visualCount; i++) {
+    cosmeticStack.push(item);
+  }
+  while (cosmeticStack.length > COSMETIC_BACKPACK_CAP) {
+    cosmeticStack.shift();
+  }
+  return safeAmt;
+}
+
+/**
+ * Backward-compatible helper retained for henchmen & legacy callers.
+ */
 export function addCarriedOrStash(
   stack: CarryItemId[],
   inventory: ItemInventory,
@@ -52,7 +82,7 @@ export function addCarriedOrStash(
 }
 
 /**
- * Removes the top-most occurrence of `item` from the backpack stack.
+ * Removes the top-most occurrence of `item` from a stack.
  */
 export function popItemFromStack(stack: CarryItemId[], item: CarryItemId): boolean {
   for (let i = stack.length - 1; i >= 0; i--) {
@@ -65,10 +95,11 @@ export function popItemFromStack(stack: CarryItemId[], item: CarryItemId): boole
 }
 
 /**
- * Consumes `amount` of `item` prioritizing backpack stack first, then HQ inventory.
+ * Consumes `amount` of `item` directly from unified `inventory` and pops at most one
+ * matching cosmetic icon from the Boss's backpack trail for visual feedback.
  */
 export function consumeItem(
-  stack: CarryItemId[],
+  cosmeticStack: CarryItemId[],
   inventory: ItemInventory,
   item: ItemId,
   amount = 1
@@ -76,20 +107,13 @@ export function consumeItem(
   const target = Math.max(0, Math.floor(amount));
   if (target === 0) return 0;
 
-  if (item === 'cash') {
-    const pay = Math.min(inventory.cash, target);
-    inventory.cash -= pay;
-    return pay;
-  }
+  const available = inventory[item];
+  const consumed = Math.min(available, target);
+  if (consumed <= 0) return 0;
 
-  let consumed = 0;
-  while (consumed < target && popItemFromStack(stack, item)) {
-    consumed += 1;
-  }
-  if (consumed < target && inventory[item] > 0) {
-    const fromStash = Math.min(inventory[item], target - consumed);
-    inventory[item] -= fromStash;
-    consumed += fromStash;
+  inventory[item] -= consumed;
+  if (item !== 'cash') {
+    popItemFromStack(cosmeticStack, item);
   }
   return consumed;
 }
@@ -108,7 +132,7 @@ export function stashAllCarried(
 }
 
 /**
- * Drops a fraction (default 50%) of carried items from the top of the stack upon fainting.
+ * Drops a fraction (default 50%) of carried items from the top of a stack.
  */
 export function dropStackFractionOnFaint(
   stack: CarryItemId[],

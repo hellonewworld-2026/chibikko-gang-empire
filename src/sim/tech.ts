@@ -19,6 +19,8 @@ export interface TechDerivedBonuses {
   maxHpBonus: number;
   damageReductionBonus: number;
   harvestSpeedMult: number;
+  harvestYieldMult: number;
+  autoGeneratorSpeedMult: number;
   globalAllBonusMult: number;
 }
 
@@ -45,6 +47,8 @@ export function computeTechBonuses(unlockedTechIds: readonly TechId[]): TechDeri
     maxHpBonus: 0,
     damageReductionBonus: 0,
     harvestSpeedMult: 1,
+    harvestYieldMult: 1,
+    autoGeneratorSpeedMult: 1,
     globalAllBonusMult: 1,
   };
 
@@ -71,6 +75,8 @@ export function computeTechBonuses(unlockedTechIds: readonly TechId[]): TechDeri
     if (fx.maxHpBonus) result.maxHpBonus += fx.maxHpBonus;
     if (fx.damageReductionBonus) result.damageReductionBonus += fx.damageReductionBonus;
     if (fx.harvestSpeedMult) result.harvestSpeedMult *= fx.harvestSpeedMult;
+    if (fx.harvestYieldMult) result.harvestYieldMult *= fx.harvestYieldMult;
+    if (fx.autoGeneratorSpeedMult) result.autoGeneratorSpeedMult *= fx.autoGeneratorSpeedMult;
     if (fx.globalAllBonusMult) result.globalAllBonusMult *= fx.globalAllBonusMult;
   }
 

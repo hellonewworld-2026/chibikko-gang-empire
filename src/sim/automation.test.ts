@@ -123,4 +123,65 @@ describe('Fortress Progressive Automation & Loop Resilience', () => {
     expect(state.facilities.straw_tent_1.built).toBe(true);
     expect(state.inventory.wood).toBe(23);
   });
+
+  it('Allows unlimited direct-to-inventory resource gathering beyond old 14-item cap without bonfire drop-off', () => {
+    const state = createInitialState();
+    state.inventory.wood = 120;
+    const branch = state.nodes.find((n) => n.kind === 'fallen_branch')!;
+    state.player.x = branch.x + 15;
+    state.player.y = branch.y;
+
+    for (let i = 0; i < 150; i++) {
+      updateSimulation(state, { x: 0, y: 0 }, 1 / 60);
+    }
+
+    expect(state.inventory.wood).toBeGreaterThan(120);
+    expect(state.player.carriedStack.length).toBeLessThanOrEqual(8);
+  });
+
+  it('Era 5+ auto-collects vault and generator production directly into inventory without manual pickup', () => {
+    const state = createInitialState();
+    state.hqLevel = 5;
+    state.facilities.gold_vault.built = true;
+    state.facilities.scrap_recycler.built = true;
+    state.player.x = 100;
+    state.player.y = 100;
+
+    const cashBefore = state.inventory.cash;
+    const scrapBefore = state.inventory.scrap;
+
+    for (let i = 0; i < 600; i++) {
+      updateSimulation(state, { x: 0, y: 0 }, 1 / 60);
+    }
+
+    expect(state.inventory.cash).toBeGreaterThan(cashBefore);
+    expect(state.inventory.scrap).toBeGreaterThan(scrapBefore);
+    expect(state.facilities.gold_vault.pendingCash).toBe(0);
+    expect(state.facilities.scrap_recycler.pendingScrap).toBe(0);
+  });
+
+  it('Era 6 Crown Monument pad completion triggers onVictory instead of incrementing past Era 6', () => {
+    const state = createInitialState();
+    state.hqLevel = 6;
+    state.inventory.cash = 999999;
+    state.inventory.wood = 9999;
+    state.inventory.scrap = 9999;
+    state.inventory.ice = 9999;
+    state.player.x = state.stage.hqPadX;
+    state.player.y = state.stage.hqPadY;
+
+    let victoryCalls = 0;
+    for (let i = 0; i < 600; i++) {
+      updateSimulation(state, { x: 0, y: 0 }, 1 / 60, {
+        onVictory: () => {
+          victoryCalls += 1;
+        },
+      });
+      if (state.victoryShown) break;
+    }
+
+    expect(state.hqLevel).toBe(6);
+    expect(state.victoryShown).toBe(true);
+    expect(victoryCalls).toBe(1);
+  });
 });
