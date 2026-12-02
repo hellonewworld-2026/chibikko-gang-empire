@@ -158,6 +158,8 @@ export interface SaveSchemaV2 {
   dayTime: number;
   feverMeter: number;
   facilities: Record<string, SavedFacilityState>;
+  crewAssignments?: Record<string, string>;
+  recruitedCrewCount?: number;
   totalCashEarned: number;
   victoryShown: boolean;
   endlessMode: boolean;
@@ -412,6 +414,22 @@ export function sanitizeSaveV2(raw: unknown): SaveSchemaV2 {
     };
   }
 
+  const crewAssignments: Record<string, string> = {};
+  if (isRecord(raw['crewAssignments'])) {
+    for (const [crewId, rawVal] of Object.entries(raw['crewAssignments'])) {
+      if (typeof crewId !== 'string' || crewId.length === 0 || typeof rawVal !== 'string') continue;
+      if (rawVal === 'auto' || rawVal === 'guard' || rawVal === 'develop_hq') {
+        crewAssignments[crewId] = rawVal;
+      } else if (rawVal.startsWith('build:')) {
+        const fid = rawVal.slice('build:'.length);
+        if (FACILITY_ID_SET.has(fid)) {
+          crewAssignments[crewId] = rawVal;
+        }
+      }
+    }
+  }
+  const recruitedCrewCount = sanitizeClampedInt(raw['recruitedCrewCount'], 0, 30, 0);
+
   return {
     schemaVersion: 2,
     activeStageId,
@@ -431,6 +449,8 @@ export function sanitizeSaveV2(raw: unknown): SaveSchemaV2 {
     dayTime,
     feverMeter: sanitizeClampedFloat(raw['feverMeter'], 0, MAX_FEVER_METER, 0),
     facilities,
+    ...(Object.keys(crewAssignments).length > 0 ? { crewAssignments } : {}),
+    ...(recruitedCrewCount > 0 ? { recruitedCrewCount } : {}),
     totalCashEarned: sanitizeNonNegInt(raw['totalCashEarned'], 0),
     victoryShown: Boolean(raw['victoryShown']),
     endlessMode: Boolean(raw['endlessMode']),

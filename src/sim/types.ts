@@ -157,11 +157,18 @@ export interface Customer {
   exitY: number;
 }
 
+export type CrewAssignment =
+  | { readonly kind: 'auto' }
+  | { readonly kind: 'guard' }
+  | { readonly kind: 'build_facility'; readonly facilityId: FacilityId }
+  | { readonly kind: 'develop_hq' };
+
 export interface Henchman {
   id: string;
   allyId: AllyId;
   name: string;
   role: 'hauler' | 'bodyguard';
+  assignment: CrewAssignment;
   x: number;
   y: number;
   homeX: number;
@@ -365,6 +372,7 @@ export interface GameState {
   resourceSpeedMult: number;
   remoteStreamTimer: number;
   droneCooldown: number;
+  recruitedCrewCount: number;
   blizzardTimer: number;
   blizzardActiveTimer: number;
   goldenCrateTimer: number;

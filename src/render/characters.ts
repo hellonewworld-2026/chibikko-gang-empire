@@ -274,7 +274,9 @@ export function drawPlayerBoss(
 }
 
 function getHenchmanTaskTag(h: Readonly<Henchman>): string {
-  if (h.role === 'bodyguard') return `🛡️ ${h.name}`;
+  if (h.assignment.kind === 'build_facility') return `🔨 建設担当`;
+  if (h.assignment.kind === 'develop_hq') return `🏗️ 開発担当`;
+  if (h.assignment.kind === 'guard' || h.role === 'bodyguard') return `🛡️ 防衛 ${h.name}`;
   switch (h.state) {
     case 'stoke_fire':
       return `🔥 薪くべ`;
@@ -284,7 +286,7 @@ function getHenchmanTaskTag(h: Readonly<Henchman>): string {
     case 'collect_cash':
       return `📦 回収`;
     case 'chase_raider':
-      return `🛡️ 防衛`;
+      return `🛡️ 撃退`;
     case 'return_wood':
       return `🪵 運搬`;
     case 'harvest':
@@ -294,10 +296,41 @@ function getHenchmanTaskTag(h: Readonly<Henchman>): string {
   }
 }
 
+function resolveEraAllySpriteId(
+  assets: SpriteAssetManager,
+  baseSpriteId: string,
+  hqLevel: number
+): string {
+  if (hqLevel >= 2) {
+    const era2Id =
+      baseSpriteId === 'ally_tama' || baseSpriteId === 'ally_kuro'
+        ? 'ally_tama_era2'
+        : 'ally_pochi_era2';
+    if (assets.getSprite(era2Id)) return era2Id;
+  }
+  return baseSpriteId;
+}
+
+function resolveEraEnemySpriteId(
+  assets: SpriteAssetManager,
+  baseSpriteId: string,
+  hqLevel: number
+): string {
+  if (hqLevel >= 2) {
+    const era2Id =
+      baseSpriteId === 'enemy_elite_thug' || baseSpriteId === 'enemy_rival_boss'
+        ? 'enemy_elite_thug_era2'
+        : 'enemy_punk_boy_era2';
+    if (assets.getSprite(era2Id)) return era2Id;
+  }
+  return baseSpriteId;
+}
+
 export function drawHenchman(
   ctx: CanvasRenderingContext2D,
   assets: SpriteAssetManager,
-  h: Readonly<Henchman>
+  h: Readonly<Henchman>,
+  hqLevel = 1
 ): void {
   const allyDef = ALLIES[h.allyId];
   const moveRatio = h.state === 'idle' ? 0.15 : 0.85;
@@ -307,11 +340,13 @@ export function drawHenchman(
   ctx.translate(h.x, h.y);
 
   // Unmistakable bright cyan-blue ALLY team ring & underfoot aura
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.26)';
+  const isAssignedWork =
+    h.assignment.kind === 'build_facility' || h.assignment.kind === 'develop_hq';
+  ctx.fillStyle = isAssignedWork ? 'rgba(250, 204, 21, 0.24)' : 'rgba(56, 189, 248, 0.26)';
   ctx.beginPath();
   ctx.ellipse(0, 3, 14, 6.4, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = '#38bdf8';
+  ctx.strokeStyle = isAssignedWork ? '#facc15' : '#38bdf8';
   ctx.lineWidth = 2.2;
   ctx.beginPath();
   ctx.ellipse(0, 3, 14, 6.4, 0, 0, Math.PI * 2);
@@ -326,7 +361,8 @@ export function drawHenchman(
     drawCarriedStack(ctx, assets, h.carriedStack, -h.facingVisual * 10, 0, 0, hop);
   }
 
-  const drew = drawAnimatedCharacterSprite(ctx, assets, allyDef?.spriteId ?? 'ally_pochi', {
+  const spriteId = resolveEraAllySpriteId(assets, allyDef?.spriteId ?? 'ally_pochi', hqLevel);
+  const drew = drawAnimatedCharacterSprite(ctx, assets, spriteId, {
     x: 0,
     y: 2,
     facingVisual: h.facingVisual,
@@ -348,13 +384,13 @@ export function drawHenchman(
   ctx.font = '800 9.5px "Noto Sans JP", system-ui, sans-serif';
   const tw = Math.max(42, ctx.measureText(tag).width + 10);
   const tagY = -52;
-  ctx.fillStyle = 'rgba(12, 34, 64, 0.86)';
-  ctx.strokeStyle = '#38bdf8';
+  ctx.fillStyle = isAssignedWork ? 'rgba(66, 32, 6, 0.88)' : 'rgba(12, 34, 64, 0.86)';
+  ctx.strokeStyle = isAssignedWork ? '#facc15' : '#38bdf8';
   ctx.lineWidth = 1.3;
   roundRectPath(ctx, -tw / 2, tagY, tw, 15, 6);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = '#e0f2fe';
+  ctx.fillStyle = isAssignedWork ? '#fef08a' : '#e0f2fe';
   ctx.textAlign = 'center';
   ctx.fillText(tag, 0, tagY + 10.8);
 
@@ -405,7 +441,8 @@ export function drawCustomer(
 export function drawRaider(
   ctx: CanvasRenderingContext2D,
   assets: SpriteAssetManager,
-  r: Readonly<Raider>
+  r: Readonly<Raider>,
+  hqLevel = 1
 ): void {
   const def = ENEMIES[r.archetype];
   const moveRatio = 0.8;
@@ -426,7 +463,8 @@ export function drawRaider(
   ctx.ellipse(0, 3, rx, ry, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  const drew = drawAnimatedCharacterSprite(ctx, assets, def.spriteId, {
+  const spriteId = resolveEraEnemySpriteId(assets, def.spriteId, hqLevel);
+  const drew = drawAnimatedCharacterSprite(ctx, assets, spriteId, {
     x: 0,
     y: 2,
     facingVisual: r.facingVisual,
@@ -445,7 +483,9 @@ export function drawRaider(
 
   // Always-visible crimson enemy threat tag + HP bar (zero confusion with blue allies!)
   const badgeLabel = r.isBoss
-    ? '👑 族長'
+    ? hqLevel >= 2
+      ? '👑 敵将'
+      : '👑 族長'
     : r.archetype === 'elite_thug'
     ? '💀 強敵'
     : '⚔️ 敵';

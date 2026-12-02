@@ -253,15 +253,15 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
         if (f.furPerCycle) inv.fur += f.furPerCycle * doc.generatorYieldMult * rate * dt;
       }
 
-      // Housing-cap & sector-gated survivor rescue
-      const popCap =
+      // Housing-cap & sector-gated survivor rescue (strictly 5 max in Era 1!)
+      const popCap = Math.min(
+        5,
         1 +
-        (built.has('straw_tent_1') ? 2 : 0) +
-        (built.has('straw_tent_2') ? 3 : 0) +
-        (bonfireLevel >= 4 ? 2 : 0) +
-        (bonfireLevel >= 5 ? 2 : 0);
+          (built.has('straw_tent_1') ? 2 : 0) +
+          (built.has('straw_tent_2') ? 2 : 0)
+      );
       const visibleTotal = (step >= 1 ? 1 : 0) + grid.unlockedSectorIds.length;
-      if (rescued < Math.min(10, popCap, visibleTotal)) {
+      if (rescued < Math.min(5, popCap, visibleTotal)) {
         rescued += 1;
         milestones[`worker_${rescued}`] = t;
       }
@@ -364,7 +364,7 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
       if (chapter === 1 && step >= 7 && bonfireLevel >= 2 && grid.unlockedSectorIds.length >= 3 && built.has('stone_workshop')) {
         chapter = 2; milestones.ch1 = t;
       }
-      if (chapter === 2 && rescued >= 5 && bonfireLevel >= 3 && techSet.has('stone_tools') && built.has('hunter_lodge')) {
+      if (chapter === 2 && rescued >= 3 && bonfireLevel >= 3 && techSet.has('stone_tools') && built.has('hunter_lodge')) {
         chapter = 3; milestones.ch2 = t;
       }
       if (chapter === 3 && bonfireLevel >= 4 && built.has('tannery') && built.has('watch_tower') && raidsRepelled >= 3) {

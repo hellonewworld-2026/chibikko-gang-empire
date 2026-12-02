@@ -83,29 +83,26 @@ export const CHAPTER_TITLES: Readonly<Record<PrimitiveChapter, string>> = {
 };
 
 /**
- * Survivors are strictly earned ONE AT A TIME through guided steps & sector expansion
- * (never dumped 3-at-once in the opening!).
+ * Crew cap grows strictly by +5 per Era (Era 1: 5, Era 2: 10, ..., Era 6: 30).
+ * Era 1 frozen survivors are earned ONE AT A TIME through guided steps & sector expansion.
  */
+export const CREW_PER_ERA = 5;
+
 export const FROZEN_SURVIVOR_DEFS: readonly FrozenSurvivorDef[] = [
   // Tutorial Step 1: 1st lone survivor in the core camp
   { id: 'surv_1', name: 'チビタ', allyId: 'ally_pochi', capColor: '#60a5fa', offsetTx: 2, offsetTy: -1, requiredSectorId: null, minTutorialStep: 1 },
   // Tutorial Step 4: 2nd survivor uncovered when clearing East snow sector (sec_r1_e)
   { id: 'surv_2', name: 'ゴロ', allyId: 'ally_tama', capColor: '#f59e0b', offsetTx: 4, offsetTy: 1, requiredSectorId: 'sec_r1_e', minTutorialStep: 4 },
-  // Step 7+: 1 survivor per newly expanded sector, gated by Tent housing cap!
+  // Step 7+: remaining 3 Era 1 survivors (up to 5 total in Era 1!)
   { id: 'surv_3', name: 'ハナ', allyId: 'ally_kuro', capColor: '#f472b6', offsetTx: 0, offsetTy: 4, requiredSectorId: 'sec_r1_s', minTutorialStep: 7 },
   { id: 'surv_4', name: 'ガン太', allyId: 'ally_gori', capColor: '#ef4444', offsetTx: -4, offsetTy: 0, requiredSectorId: 'sec_r1_w', minTutorialStep: 7 },
   { id: 'surv_5', name: 'キチ', allyId: 'ally_pochi', capColor: '#38bdf8', offsetTx: 0, offsetTy: -4, requiredSectorId: 'sec_r1_n', minTutorialStep: 7 },
-  { id: 'surv_6', name: 'ミミ', allyId: 'ally_kuro', capColor: '#fbbf24', offsetTx: 4, offsetTy: -4, requiredSectorId: 'sec_r1_ne', minTutorialStep: 7 },
-  { id: 'surv_7', name: 'トラ', allyId: 'ally_tama', capColor: '#a78bfa', offsetTx: -4, offsetTy: -4, requiredSectorId: 'sec_r1_nw', minTutorialStep: 7 },
-  { id: 'surv_8', name: 'クマ', allyId: 'ally_gori', capColor: '#fb7185', offsetTx: 4, offsetTy: 4, requiredSectorId: 'sec_r1_se', minTutorialStep: 7 },
-  { id: 'surv_9', name: 'シロウ', allyId: 'ally_pochi', capColor: '#2dd4bf', offsetTx: -4, offsetTy: 4, requiredSectorId: 'sec_r1_sw', minTutorialStep: 7 },
-  { id: 'surv_10', name: 'テツ', allyId: 'ally_gori', capColor: '#f97316', offsetTx: 0, offsetTy: -7, requiredSectorId: 'sec_r2_n', minTutorialStep: 7 },
 ];
 
 export const THAW_DURATION_SEC = 2.0;
 export const FUEL_PER_WOOD = 24;
 export const ERA2_MIN_BONFIRE = 5;
-export const ERA2_MIN_POP = 8;
+export const ERA2_MIN_POP = 5;
 export const ERA2_MIN_SECTORS = 8;
 
 export function createInitialPrimitiveState(origin: GridOrigin): PrimitiveProgressState {
@@ -147,14 +144,15 @@ export function getRescuedPopulation(prim: Readonly<PrimitiveProgressState>): nu
   return count;
 }
 
-/** Tribe housing capacity grows only as you build Straw Tents & level up the Bonfire. */
+/** Crew capacity: strictly 5 per Era (Era 1: 1 -> 3 -> 5 via Straw Tents; Era 2..6: hqLevel * 5). */
 export function getPopulationCap(state: Readonly<GameState>): number {
+  if (state.hqLevel >= 2) {
+    return state.hqLevel * CREW_PER_ERA;
+  }
   let cap = 1; // Base bonfire shelter fits 1st rescued helper (Chibita)
   if (state.facilities.straw_tent_1?.built) cap += 2; // -> 3
-  if (state.facilities.straw_tent_2?.built) cap += 3; // -> 6
-  if (state.primitive.bonfireLevel >= 4) cap += 2; // -> 8
-  if (state.primitive.bonfireLevel >= 5) cap += 2; // -> 10
-  return cap;
+  if (state.facilities.straw_tent_2?.built) cap += 2; // -> 5 (Era 1 max!)
+  return Math.min(CREW_PER_ERA, cap);
 }
 
 export function isSurvivorVisible(
@@ -274,10 +272,10 @@ export function evaluatePrimitiveChapter(state: Readonly<GameState>): PrimitiveC
   ) {
     ch = 2;
   }
-  // Ch 2 -> Ch 3 once Pop >= 5, Bonfire Lv.3, Stone Tools researched, Hunter Lodge built
+  // Ch 2 -> Ch 3 once Pop >= 3, Bonfire Lv.3, Stone Tools researched, Hunter Lodge built
   if (
     ch === 2 &&
-    pop >= 5 &&
+    pop >= 3 &&
     prim.bonfireLevel >= 3 &&
     state.unlockedTechIds.includes('stone_tools') &&
     state.facilities.hunter_lodge.built

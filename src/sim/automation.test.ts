@@ -50,18 +50,46 @@ describe('Fortress Progressive Automation & Loop Resilience', () => {
     errSpy.mockRestore();
   });
 
-  it('Rescued worker automatically stokes Era 1 bonfire when fuel < 72% and wood is in storage', () => {
+  it('Unassigned crew NEVER spend Boss resources (no auto-stoke, no auto-build), strictly gathering & defending', () => {
     const state = createInitialState();
     state.primitive.tutorialStep = 3;
     state.primitive.bonfireFuel = 40;
-    state.inventory.wood = 10;
-    // Move player away from bonfire so only the worker can stoke
+    state.inventory.wood = 30;
+    state.facilities.straw_tent_1.paid = { wood: 1 };
     state.player.x = 700;
     state.player.y = 700;
 
     const surv = state.primitive.survivors[0];
     surv.rescued = true;
     spawnRescuedSurvivorWorker(state, surv);
+    const tentDef = state.stage.facilities.find((f) => f.id === 'straw_tent_1')!;
+    state.henchmen[0].x = tentDef.padX + 10;
+    state.henchmen[0].y = tentDef.padY + 10;
+
+    const fuelBefore = state.primitive.bonfireFuel;
+    for (let i = 0; i < 120; i++) {
+      updateSimulation(state, { x: 0, y: 0 }, 1 / 60);
+    }
+
+    // Default unassigned crew must NOT spend wood on bonfire or straw_tent_1!
+    expect(state.facilities.straw_tent_1.built).toBe(false);
+    expect(state.facilities.straw_tent_1.paid.wood).toBe(1);
+    expect(state.primitive.bonfireFuel).toBeLessThanOrEqual(fuelBefore);
+    expect(state.inventory.wood).toBeGreaterThanOrEqual(30);
+  });
+
+  it('Crew explicitly assigned to develop_hq stokes Era 1 bonfire when fuel is low', () => {
+    const state = createInitialState();
+    state.primitive.tutorialStep = 3;
+    state.primitive.bonfireFuel = 40;
+    state.inventory.wood = 10;
+    state.player.x = 700;
+    state.player.y = 700;
+
+    const surv = state.primitive.survivors[0];
+    surv.rescued = true;
+    spawnRescuedSurvivorWorker(state, surv);
+    state.henchmen[0].assignment = { kind: 'develop_hq' };
     state.henchmen[0].x = state.stage.hqX + 40;
     state.henchmen[0].y = state.stage.hqY + 20;
 
@@ -98,7 +126,7 @@ describe('Fortress Progressive Automation & Loop Resilience', () => {
     expect(state.inventory.wood).toBeGreaterThanOrEqual(32);
   });
 
-  it('Rescued worker automatically completes a started facility pad using stored materials', () => {
+  it('Crew explicitly assigned to build_facility constructs that facility and returns to auto role', () => {
     const state = createInitialState();
     state.primitive.tutorialStep = 3;
     state.primitive.bonfireFuel = 95;
@@ -106,12 +134,10 @@ describe('Fortress Progressive Automation & Loop Resilience', () => {
     state.player.x = 700;
     state.player.y = 700;
 
-    // Player started paying toward straw_tent_1 (cost: 8 wood)
-    state.facilities.straw_tent_1.paid = { wood: 1 };
-
     const surv = state.primitive.survivors[0];
     surv.rescued = true;
     spawnRescuedSurvivorWorker(state, surv);
+    state.henchmen[0].assignment = { kind: 'build_facility', facilityId: 'straw_tent_1' };
     const tentDef = state.stage.facilities.find((f) => f.id === 'straw_tent_1')!;
     state.henchmen[0].x = tentDef.padX + 12;
     state.henchmen[0].y = tentDef.padY + 12;
@@ -121,7 +147,8 @@ describe('Fortress Progressive Automation & Loop Resilience', () => {
     }
 
     expect(state.facilities.straw_tent_1.built).toBe(true);
-    expect(state.inventory.wood).toBe(23);
+    expect(state.inventory.wood).toBe(22);
+    expect(state.henchmen[0].assignment.kind).toBe('auto');
   });
 
   it('Allows unlimited direct-to-inventory resource gathering beyond old 14-item cap without bonfire drop-off', () => {
@@ -183,5 +210,61 @@ describe('Fortress Progressive Automation & Loop Resilience', () => {
     expect(state.hqLevel).toBe(6);
     expect(state.victoryShown).toBe(true);
     expect(victoryCalls).toBe(1);
+  });
+
+  it('Enforces 5 crew per Era cap, allows recruiting in Era 2 up to 10, and persists assignments across save/load', async () => {
+    const {
+      getMaxCrewForEra,
+      hydrateStateFromSave,
+      recruitCrewMember,
+      serializeStateToSave,
+      setCrewAssignment,
+    } = await import('./state');
+
+    const state = createInitialState();
+    expect(getMaxCrewForEra(1)).toBe(5);
+    expect(getMaxCrewForEra(2)).toBe(10);
+    expect(getMaxCrewForEra(6)).toBe(30);
+
+    // Era 1: rescue all 5 survivors, recruiting is locked until Era 2
+    for (const surv of state.primitive.survivors) {
+      surv.rescued = true;
+      spawnRescuedSurvivorWorker(state, surv);
+    }
+    expect(state.henchmen.length).toBe(5);
+    expect(recruitCrewMember(state)).toBeNull();
+
+    // Advance to Era 2 -> cap becomes 10, recruit 5 more, 6th recruit refused
+    state.hqLevel = 2;
+    state.inventory.wood = 9999;
+    state.inventory.cash = 999999;
+    for (let i = 0; i < 5; i++) {
+      expect(recruitCrewMember(state)).not.toBeNull();
+    }
+    expect(state.henchmen.length).toBe(10);
+    expect(state.recruitedCrewCount).toBe(5);
+    expect(recruitCrewMember(state)).toBeNull();
+
+    // Assign roles and verify save/load round-trip
+    expect(setCrewAssignment(state, state.henchmen[0].id, { kind: 'develop_hq' })).toBe(true);
+    expect(
+      setCrewAssignment(state, state.henchmen[5].id, {
+        kind: 'build_facility',
+        facilityId: 'lemonade_stand',
+      })
+    ).toBe(true);
+
+    const saved = serializeStateToSave(state);
+    const reloaded = hydrateStateFromSave(saved);
+
+    expect(reloaded.henchmen.length).toBe(10);
+    expect(reloaded.recruitedCrewCount).toBe(5);
+    expect(reloaded.henchmen.find((h) => h.id === state.henchmen[0].id)?.assignment).toEqual({
+      kind: 'develop_hq',
+    });
+    expect(reloaded.henchmen.find((h) => h.id === state.henchmen[5].id)?.assignment).toEqual({
+      kind: 'build_facility',
+      facilityId: 'lemonade_stand',
+    });
   });
 });

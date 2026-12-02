@@ -6,6 +6,7 @@ import {
   RESOURCE_SPEED_OPTIONS,
   type ResourceSpeedPreset,
 } from '../core/settings';
+import { getAllyDisplayTitle } from '../data/characters';
 import { DOCTRINE_LIST, type DoctrinePerkTier, type EmpirePath } from '../data/doctrines';
 import { getItemDef, type ItemId } from '../data/items';
 import type { EraLevel } from '../data/stages/types';
@@ -14,7 +15,17 @@ import { ERA_UNLOCKED_ABILITIES, UPGRADES } from '../data/upgrades';
 import { spawnCelebrationConfetti, spawnFloatingText } from '../sim/effects';
 import { chooseDoctrinePerk, computeDoctrineModifiers, getEmpireDisplayTitle } from '../sim/empire';
 import { getTotalItemCount } from '../sim/stack';
-import { checkBossUpgradeEligibility, purchaseBossUpgrade } from '../sim/state';
+import {
+  canRecruitCrew,
+  checkBossUpgradeEligibility,
+  getMaxCrewForEra,
+  isFacilityUnlockedNow,
+  parseCrewAssignment,
+  purchaseBossUpgrade,
+  recruitCrewMember,
+  serializeCrewAssignment,
+  setCrewAssignment,
+} from '../sim/state';
 import { canUnlockTech, getEffectiveTechCost, purchaseTech } from '../sim/tech';
 import type { GameState } from '../sim/types';
 
@@ -33,6 +44,12 @@ export interface ModalCallbacks {
 export class ModalController {
   private readonly cb: ModalCallbacks;
   private activeTab: 'upgrades' | 'tech' = 'upgrades';
+
+  private readonly elCrewModal = document.getElementById('crew-modal')!;
+  private readonly elCrewCapInfo = document.getElementById('crew-cap-info')!;
+  private readonly elCrewRecruitDesc = document.getElementById('crew-recruit-desc')!;
+  private readonly btnRecruitCrew = document.getElementById('btn-recruit-crew') as HTMLButtonElement;
+  private readonly elCrewList = document.getElementById('crew-list')!;
 
   private readonly elUpgradeModal = document.getElementById('upgrade-modal')!;
   private readonly elUpgradeList = document.getElementById('upgrade-list')!;
@@ -76,6 +93,7 @@ export class ModalController {
 
   public isAnyModalOpen(): boolean {
     return (
+      !this.elCrewModal.classList.contains('hidden') ||
       !this.elUpgradeModal.classList.contains('hidden') ||
       !this.elDoctrineModal.classList.contains('hidden') ||
       !this.elVictoryModal.classList.contains('hidden') ||
@@ -87,6 +105,12 @@ export class ModalController {
 
   public isVictoryModalOpen(): boolean {
     return !this.elVictoryModal.classList.contains('hidden');
+  }
+
+  public openCrewModal(): void {
+    sound.unlock();
+    this.renderCrewModal();
+    this.elCrewModal.classList.remove('hidden');
   }
 
   public openUpgradeModal(tab: 'upgrades' | 'tech' = 'upgrades'): void {
@@ -151,6 +175,12 @@ export class ModalController {
   }
 
   public refreshIfVisible(): void {
+    if (
+      !this.elCrewModal.classList.contains('hidden') &&
+      document.activeElement?.tagName !== 'SELECT'
+    ) {
+      this.renderCrewModal();
+    }
     if (!this.elUpgradeModal.classList.contains('hidden')) {
       this.refreshUpgradeModal();
     }
@@ -232,12 +262,155 @@ export class ModalController {
   }
 
   public closeAll(): void {
+    this.elCrewModal.classList.add('hidden');
     this.elUpgradeModal.classList.add('hidden');
     this.elDoctrineModal.classList.add('hidden');
     this.elVictoryModal.classList.add('hidden');
     this.elResetModal.classList.add('hidden');
     this.elHelpModal.classList.add('hidden');
     this.elSettingsModal.classList.add('hidden');
+  }
+
+  private renderCrewModal(): void {
+    const state = this.cb.getState();
+    const cap = getMaxCrewForEra(state.hqLevel);
+    this.elCrewCapInfo.textContent = `現在 Era ${state.hqLevel}：部下 ${state.henchmen.length} / ${cap}人（各時代5人まで増加・資源消費は主人公のみ）`;
+
+    const rec = canRecruitCrew(state);
+    const costHtml = Object.entries(rec.cost)
+      .filter(([, req]) => typeof req === 'number' && req > 0)
+      .map(([k, req]) => {
+        const itemId = k as ItemId;
+        const have = getTotalItemCount(state.inventory, state.player.carriedStack, itemId);
+        const ok = have >= (req as number);
+        return `<span style="color:${ok ? '#bbf7d0' : '#fecaca'}">${getItemDef(itemId).icon}${Math.min(have, req as number)}/${req}</span>`;
+      })
+      .join(' ');
+
+    if (state.hqLevel === 1) {
+      this.elCrewRecruitDesc.textContent =
+        rec.reason ?? 'Era 1（原始）の仲間は雪原の氷から最大5人まで救出できます。Era 2で追加雇用が解禁！';
+      this.btnRecruitCrew.disabled = true;
+      this.btnRecruitCrew.textContent = '🔒 Era 2解禁';
+    } else if (rec.current >= rec.cap) {
+      this.elCrewRecruitDesc.textContent =
+        rec.reason ?? `Era ${state.hqLevel} の部下上限（${cap}人）に到達！次の時代で+5人解放されます。`;
+      this.btnRecruitCrew.disabled = true;
+      this.btnRecruitCrew.textContent = '上限到達';
+    } else {
+      this.elCrewRecruitDesc.textContent = `Era ${state.hqLevel} の枠で新しい部下を雇えます（残り ${cap - rec.current} 人枠）`;
+      this.btnRecruitCrew.disabled = !rec.ok;
+      this.btnRecruitCrew.innerHTML = `＋ 雇う ${costHtml}`;
+    }
+
+    const buildableFacilities = state.stage.facilities.filter(
+      (f) => !state.facilities[f.id].built && isFacilityUnlockedNow(state, f)
+    );
+
+    this.elCrewList.innerHTML = '';
+    if (state.henchmen.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'upgrade-row';
+      empty.innerHTML = `
+        <div class="upgrade-info">
+          <div class="upgrade-icon">🧊</div>
+          <div>
+            <div class="upgrade-name">まだ部下がいません</div>
+            <div class="upgrade-desc">雪原で凍えている仲間を救出するか、Era 2以降にここで部下を雇おう！</div>
+          </div>
+        </div>
+      `;
+      this.elCrewList.appendChild(empty);
+      return;
+    }
+
+    const stateLabelMap: Record<string, string> = {
+      idle: '待機中',
+      harvesting: '⛏️ 資源採取中',
+      returning: '📦 資源回収中',
+      collecting: '📦 施設から回収中',
+      fighting: '⚔️ 敵を撃退中',
+      stoking: '🔥 本部・焚き火開発中',
+      building: '🔨 指定施設を建設中',
+    };
+
+    for (const h of state.henchmen) {
+      const roleTitle = getAllyDisplayTitle(h.allyId, state.hqLevel);
+      const activity = stateLabelMap[h.state] ?? '活動中';
+      const currentValue = serializeCrewAssignment(h.assignment);
+
+      const options: Array<{ value: string; label: string }> = [
+        { value: 'auto', label: '⛏️ 資源獲得＆敵撃退（標準）' },
+        { value: 'guard', label: '🛡️ 砦防衛専念（敵撃退）' },
+        { value: 'develop_hq', label: '🏗️ 本部・時代開発担当' },
+      ];
+
+      for (const f of buildableFacilities) {
+        options.push({
+          value: `build:${f.id}`,
+          label: `🔨 建設担当：${f.shortName}`,
+        });
+      }
+
+      if (
+        h.assignment.kind === 'build_facility' &&
+        !options.some((o) => o.value === currentValue)
+      ) {
+        const assignedFacilityId = h.assignment.facilityId;
+        const assignedDef = state.stage.facilities.find((f) => f.id === assignedFacilityId);
+        if (assignedDef) {
+          options.push({
+            value: currentValue,
+            label: `🔨 建設担当：${assignedDef.shortName}`,
+          });
+        }
+      }
+
+      const row = document.createElement('div');
+      row.className = 'upgrade-row';
+      const badgeIcon =
+        h.assignment.kind === 'build_facility'
+          ? '🔨'
+          : h.assignment.kind === 'develop_hq'
+          ? '🏗️'
+          : h.assignment.kind === 'guard'
+          ? '🛡️'
+          : '⛏️';
+      row.innerHTML = `
+        <div class="upgrade-info">
+          <div class="upgrade-icon" style="border-color:${h.capColor}">${badgeIcon}</div>
+          <div>
+            <div class="upgrade-name">${h.name}<span class="upgrade-lvl">${roleTitle}</span></div>
+            <div class="upgrade-desc">${activity}</div>
+          </div>
+        </div>
+      `;
+
+      const select = document.createElement('select');
+      select.className = 'crew-role-select';
+      select.setAttribute('aria-label', `${h.name}の役割`);
+      for (const opt of options) {
+        const o = document.createElement('option');
+        o.value = opt.value;
+        o.textContent = opt.label;
+        if (opt.value === currentValue) o.selected = true;
+        select.appendChild(o);
+      }
+
+      select.addEventListener('change', () => {
+        sound.unlock();
+        const nextAssignment = parseCrewAssignment(select.value);
+        if (setCrewAssignment(state, h.id, nextAssignment)) {
+          sound.playUpgrade();
+          this.cb.onSave();
+          this.renderCrewModal();
+          this.cb.onSyncHud();
+        }
+      });
+
+      row.appendChild(select);
+      this.elCrewList.appendChild(row);
+    }
   }
 
   private selectDoctrine(tier: DoctrinePerkTier, path: EmpirePath): void {
@@ -408,6 +581,35 @@ export class ModalController {
   }
 
   private bindEvents(): void {
+    document.getElementById('btn-crew')!.addEventListener('click', () => {
+      this.openCrewModal();
+    });
+    document.getElementById('btn-close-crew')!.addEventListener('click', () => {
+      this.elCrewModal.classList.add('hidden');
+    });
+    this.elCrewModal.addEventListener('click', (e) => {
+      if (e.target === this.elCrewModal) this.elCrewModal.classList.add('hidden');
+    });
+    this.btnRecruitCrew.addEventListener('click', () => {
+      const state = this.cb.getState();
+      const spawned = recruitCrewMember(state);
+      if (!spawned) return;
+      sound.unlock();
+      sound.playBuildComplete();
+      spawnCelebrationConfetti(state, spawned.x, spawned.y - 20, 24);
+      spawnFloatingText(
+        state,
+        spawned.x,
+        spawned.y - 46,
+        `👥 新しい部下「${spawned.name}」が加入！（${state.henchmen.length}/${getMaxCrewForEra(state.hqLevel)}）`,
+        '#67e8f9',
+        1.2
+      );
+      this.cb.onSave();
+      this.renderCrewModal();
+      this.cb.onSyncHud();
+    });
+
     document.getElementById('btn-upgrades')!.addEventListener('click', () => {
       this.openUpgradeModal('upgrades');
     });
