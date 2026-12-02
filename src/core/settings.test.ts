@@ -131,4 +131,67 @@ describe('BGM Track Resolution & Specs', () => {
       expect(spec.chords).toHaveLength(4);
     }
   });
+
+  it('starts playing BGM automatically after async AudioContext.resume() resolves', async () => {
+    let oscStarted = 0;
+    const makeParam = () => ({
+      value: 0.5,
+      setValueAtTime: () => {},
+      linearRampToValueAtTime: () => {},
+      exponentialRampToValueAtTime: () => {},
+      cancelScheduledValues: () => {},
+      setTargetAtTime: () => {},
+    });
+    const fakeCtx: Record<string, unknown> = {
+      state: 'suspended',
+      currentTime: 0,
+      sampleRate: 44100,
+      destination: {},
+      addEventListener: () => {},
+      resume: () =>
+        new Promise<void>((resolve) => {
+          setTimeout(() => {
+            fakeCtx.state = 'running';
+            resolve();
+          }, 15);
+        }),
+      createGain: () => ({ gain: makeParam(), connect: () => {} }),
+      createBiquadFilter: () => ({ type: 'lowpass', frequency: makeParam(), connect: () => {} }),
+      createOscillator: () => ({
+        type: 'triangle',
+        frequency: makeParam(),
+        connect: () => {},
+        start: () => {
+          oscStarted += 1;
+        },
+        stop: () => {},
+      }),
+    };
+
+    const g = globalThis as unknown as Record<string, unknown>;
+    const prevWin = g.window;
+    g.window = {
+      AudioContext: function FakeAudioContext() {
+        return fakeCtx;
+      },
+      setInterval: globalThis.setInterval.bind(globalThis),
+      clearInterval: globalThis.clearInterval.bind(globalThis),
+    };
+
+    try {
+      const { sound } = await import('./audio');
+      const { bgm } = await import('./bgm');
+      sound.setMuted(false);
+      bgm.setEnabled(true);
+      sound.unlock();
+      bgm.ensureRunning();
+      // Synchronously still suspended — wait for async resume to resolve
+      await new Promise((r) => setTimeout(r, 60));
+      expect(bgm.isPlaying()).toBe(true);
+      expect(oscStarted).toBeGreaterThan(0);
+      bgm.stop();
+    } finally {
+      g.window = prevWin;
+    }
+  });
 });

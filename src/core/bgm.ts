@@ -291,6 +291,12 @@ export class BgmEngine {
   private masterCtx: AudioContext | null = null;
   private onTrackChange?: (track: BgmTrackId, titleJa: string) => void;
 
+  public constructor() {
+    sound.onUnlocked(() => {
+      this.ensureRunning();
+    });
+  }
+
   public setOnTrackChange(cb: (track: BgmTrackId, titleJa: string) => void): void {
     this.onTrackChange = cb;
   }
@@ -301,6 +307,11 @@ export class BgmEngine {
 
   public getTrackTitle(id: BgmTrackId = this.currentTrack): string {
     return BGM_TRACKS[id].titleJa;
+  }
+
+  public isPlaying(): boolean {
+    const ctx = sound.getContext();
+    return Boolean(this.timerId !== null && this.enabled && !sound.isMuted() && ctx && ctx.state === 'running');
   }
 
   public setEnabled(enabled: boolean): void {
@@ -330,30 +341,43 @@ export class BgmEngine {
     this.currentTrack = nextTrack;
     this.stepIndex = 0;
 
-    // Gentle crossfade dip on track change
+    // Gentle crossfade dip on track change when already audible
     if (this.masterGain && this.masterCtx && this.masterCtx.state === 'running') {
       const now = this.masterCtx.currentTime;
-      const target = this.enabled && !sound.isMuted() ? this.volume : 0.0001;
+      const target = this.getEffectiveGain();
       this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setValueAtTime(Math.max(0.0001, this.masterGain.gain.value), now);
-      this.masterGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
-      this.masterGain.gain.linearRampToValueAtTime(Math.max(0.0001, target), now + 0.28);
+      this.masterGain.gain.linearRampToValueAtTime(0.0001, now + 0.08);
+      this.masterGain.gain.linearRampToValueAtTime(Math.max(0.0001, target), now + 0.26);
     }
 
-    if (this.timerId !== null) {
-      this.stopScheduler();
-      this.ensureRunning();
-    }
+    this.stopScheduler();
+    this.ensureRunning();
     this.onTrackChange?.(nextTrack, BGM_TRACKS[nextTrack].titleJa);
   }
 
   public ensureRunning(): void {
     if (!this.enabled || sound.isMuted()) {
+      this.stopScheduler();
       this.syncMasterGain();
       return;
     }
     const ctx = sound.getContext();
-    if (!ctx || ctx.state !== 'running') return;
+    if (!ctx) return;
+
+    if (ctx.state === 'suspended') {
+      ctx
+        .resume()
+        .then(() => {
+          if (sound.getContext()?.state === 'running') {
+            this.ensureRunning();
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+    if (ctx.state !== 'running') return;
+
     this.bindContext(ctx);
     this.syncMasterGain();
 
@@ -378,6 +402,12 @@ export class BgmEngine {
     }
   }
 
+  private getEffectiveGain(): number {
+    if (!this.enabled || sound.isMuted() || this.volume <= 0) return 0.0001;
+    // Boosted slightly for clear playback on mobile & laptop speakers (protected by compressor)
+    return Math.min(1.6, this.volume * 1.85);
+  }
+
   private stopScheduler(): void {
     if (this.timerId !== null) {
       window.clearInterval(this.timerId);
@@ -389,20 +419,29 @@ export class BgmEngine {
     if (this.masterCtx === ctx && this.masterGain) return;
     this.masterCtx = ctx;
     this.masterGain = ctx.createGain();
-    this.masterGain.gain.setValueAtTime(
-      this.enabled && !sound.isMuted() ? Math.max(0.0001, this.volume) : 0.0001,
-      ctx.currentTime
-    );
-    this.masterGain.connect(ctx.destination);
+    this.masterGain.gain.setValueAtTime(this.getEffectiveGain(), ctx.currentTime);
+
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.setValueAtTime(-14, ctx.currentTime);
+      comp.knee.setValueAtTime(18, ctx.currentTime);
+      comp.ratio.setValueAtTime(4, ctx.currentTime);
+      comp.attack.setValueAtTime(0.005, ctx.currentTime);
+      comp.release.setValueAtTime(0.15, ctx.currentTime);
+      this.masterGain.connect(comp);
+      comp.connect(ctx.destination);
+    } else {
+      this.masterGain.connect(ctx.destination);
+    }
   }
 
   private syncMasterGain(): void {
     if (!this.masterGain || !this.masterCtx) return;
-    const target = this.enabled && !sound.isMuted() ? Math.max(0.0001, this.volume) : 0.0001;
+    const target = this.getEffectiveGain();
     const now = this.masterCtx.currentTime;
     try {
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(target, now, 0.04);
+      this.masterGain.gain.setTargetAtTime(target, now, 0.03);
     } catch {
       // Ignore
     }

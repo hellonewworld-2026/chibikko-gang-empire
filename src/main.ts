@@ -334,9 +334,22 @@ btnStart.addEventListener('click', () => {
   }
 });
 
-// First interaction anywhere on title screen unlocks Web Audio so Title BGM begins smoothly!
-elTitleOverlay.addEventListener('pointerdown', () => {
-  unlockAndStartAudio();
+// First interaction anywhere on page unlocks Web Audio so Title & Game BGM begin reliably on Chrome/Safari/Mobile!
+for (const ev of ['pointerdown', 'touchstart', 'click', 'keydown'] as const) {
+  document.addEventListener(
+    ev,
+    () => {
+      if (!sound.getContext() || sound.getContext()?.state !== 'running' || (settings.bgmEnabled && !sound.isMuted() && !bgm.isPlaying())) {
+        unlockAndStartAudio();
+      }
+    },
+    { capture: true, passive: true }
+  );
+}
+
+sound.onUnlocked(() => {
+  syncTitleBgmLabel();
+  modals.refreshIfVisible();
 });
 
 function handleToggleMute(): void {
@@ -422,6 +435,8 @@ const loop = createGameLoop({
       const desiredTrack = resolveBgmTrack(started, state, modals.isVictoryModalOpen());
       if (bgm.getCurrentTrack() !== desiredTrack) {
         bgm.setTrack(desiredTrack);
+      } else if (settings.bgmEnabled && !sound.isMuted() && !bgm.isPlaying() && sound.getContext()?.state === 'running') {
+        bgm.ensureRunning();
       }
     }
 

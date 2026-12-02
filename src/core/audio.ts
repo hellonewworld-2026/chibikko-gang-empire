@@ -31,6 +31,25 @@ export class SoundEngine {
   private muted = false;
   private sfxEnabled = true;
   private sfxVolume = 0.85;
+  private silentUnlocked = false;
+  private readonly unlockListeners = new Set<() => void>();
+
+  public onUnlocked(cb: () => void): () => void {
+    this.unlockListeners.add(cb);
+    return () => {
+      this.unlockListeners.delete(cb);
+    };
+  }
+
+  private notifyUnlocked(): void {
+    for (const cb of this.unlockListeners) {
+      try {
+        cb();
+      } catch {
+        // Ignore listener errors
+      }
+    }
+  }
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
@@ -40,13 +59,43 @@ export class SoundEngine {
       if (AudioCtx) {
         try {
           this.ctx = new AudioCtx();
+          this.ctx.addEventListener?.('statechange', () => {
+            if (this.ctx?.state === 'running') {
+              this.notifyUnlocked();
+            }
+          });
         } catch {
           this.ctx = null;
         }
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+    if (!this.ctx) return;
+
+    // iOS Safari / mobile WebKit silent 1-sample buffer unlock inside user gesture
+    if (!this.silentUnlocked && typeof this.ctx.createBuffer === 'function' && typeof this.ctx.createBufferSource === 'function') {
+      try {
+        const buf = this.ctx.createBuffer(1, 1, 22050);
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(this.ctx.destination);
+        src.start(0);
+        this.silentUnlocked = true;
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (this.ctx.state === 'suspended') {
+      this.ctx
+        .resume()
+        .then(() => {
+          if (this.ctx?.state === 'running') {
+            this.notifyUnlocked();
+          }
+        })
+        .catch(() => {});
+    } else if (this.ctx.state === 'running') {
+      this.notifyUnlocked();
     }
   }
 
