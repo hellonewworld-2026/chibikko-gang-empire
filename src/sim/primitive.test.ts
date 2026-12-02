@@ -132,7 +132,7 @@ describe('Primitive Era Guided Tutorial, Systematic Upgrades & Fog-of-Snow (src/
   it('blocks Era 2 evolution until ALL 5 multi-conditions are met and round-trips save cleanly', () => {
     const state = createInitialState();
     state.primitive.bonfireLevel = 5;
-    for (let i = 0; i < 8; i++) state.primitive.survivors[i].rescued = true;
+    for (let i = 0; i < 5; i++) state.primitive.survivors[i].rescued = true;
     state.grid.unlockedSectorIds = state.grid.sectors.slice(0, 8).map((s) => s.id);
     state.unlockedTechIds = [...PRIMITIVE_TECH_IDS];
     expect(isHqUpgradeReadyToShow(state)).toBe(false);
@@ -145,7 +145,7 @@ describe('Primitive Era Guided Tutorial, Systematic Upgrades & Fog-of-Snow (src/
     const restored = hydrateStateFromSave(serializeStateToSave(state));
     expect(restored.primitive.tutorialStep).toBe(7);
     expect(restored.primitive.bonfireLevel).toBe(5);
-    expect(getRescuedPopulation(restored.primitive)).toBe(8);
+    expect(getRescuedPopulation(restored.primitive)).toBe(5);
   });
 
   it('pays stone/meat/fur on build pads so stone_quarry and Bonfire Lv.2 complete when player stands on pad', async () => {

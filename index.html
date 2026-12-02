@@ -141,6 +141,9 @@
           <button id="btn-doctrine" class="upgrade-fab upgrade-fab-sm doctrine-fab hidden" type="button">
             <span>🏛️</span><span>方針</span><span class="fab-badge">!</span>
           </button>
+          <button id="btn-crew" class="upgrade-fab upgrade-fab-sm crew-fab hidden" type="button">
+            <span>👥</span><span>部下</span>
+          </button>
           <button id="btn-tech" class="upgrade-fab upgrade-fab-sm tech-fab hidden" type="button">
             <span>🔬</span><span>研究</span>
           </button>
@@ -149,6 +152,27 @@
           </button>
         </div>
       </div>
+
+      <!-- Crew Management & Role Assignment Modal -->
+      <section class="modal-backdrop hidden" id="crew-modal" role="dialog" aria-modal="true" aria-labelledby="crew-title">
+        <div class="modal-card modal-wide">
+          <div class="modal-header">
+            <div>
+              <h2 id="crew-title">👥 部下管理 ＆ 役割割当</h2>
+              <p class="modal-sub" id="crew-cap-info">各時代ごとに最大5人まで増加（標準は資源獲得＆敵撃退のみ・資源消費は主人公のみ）</p>
+            </div>
+            <button id="btn-close-crew" class="close-btn" type="button" aria-label="閉じる">✕</button>
+          </div>
+          <div class="crew-rule-banner">
+            💡 施設の解放やマップ拡張など<strong>資源の消費は主人公のみ</strong>。部下は通常<strong>「資源の獲得・敵の撃退」のみ</strong>を行い、役割を割り当てた部下だけが指定施設の建設や本部開発を担当します。
+          </div>
+          <div class="crew-recruit-bar" id="crew-recruit-bar">
+            <div id="crew-recruit-desc" class="upgrade-desc">Era 2 以降、時代ごとに5人ずつ新たな部下を雇えます。</div>
+            <button id="btn-recruit-crew" class="buy-btn" type="button">＋ 部下を雇う</button>
+          </div>
+          <div class="upgrade-list" id="crew-list"></div>
+        </div>
+      </section>
 
       <!-- Upgrade & Civilization Tech Tree Modal -->
       <section class="modal-backdrop hidden" id="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
@@ -466,9 +490,9 @@
             <div class="help-item">
               <div class="help-ico">🏰</div>
               <div>
-                <div class="help-title">砦のオートメーション化（青いリング＝仲間 ／ 赤いリング＝敵）</div>
+                <div class="help-title">部下のルールと役割割当（各時代5人まで・青いリング＝味方）</div>
                 <div class="help-body">
-                  氷から救出した<strong>青いリングの仲間</strong>が増えるほど砦が自動化！仲間は<strong>🔥自動薪くべ・📦小屋の資材回収・🔨着工パッドの自動建設・🛡️砦の防衛</strong>を自動でこなします。<strong>見張りやぐら</strong>を建てれば襲撃者も自動迎撃！
+                  施設解放やマップ拡張など<strong>資源の消費は主人公のみ</strong>。部下は各時代5人まで増え、通常は<strong>資源の獲得と敵の撃退のみ</strong>を行います。右下の<strong>「👥 部下」</strong>から役割を割り当てた部下だけは、指定した施設の建設や本部開発を担当します！
                 </div>
               </div>
             </div>

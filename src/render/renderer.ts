@@ -179,19 +179,19 @@ export class GameRenderer {
       });
     }
 
-    // Henchmen & Bodyguard
+    // Henchmen & Bodyguard (era-aware sprite upgrades!)
     for (const h of state.henchmen) {
       renderables.push({
         y: h.y,
-        draw: (c) => drawHenchman(c, assets, h),
+        draw: (c) => drawHenchman(c, assets, h, state.hqLevel),
       });
     }
 
-    // Raiders
+    // Raiders (era-aware sprite upgrades!)
     for (const r of state.raiders) {
       renderables.push({
         y: r.y,
-        draw: (c) => drawRaider(c, assets, r),
+        draw: (c) => drawRaider(c, assets, r, state.hqLevel),
       });
     }
 

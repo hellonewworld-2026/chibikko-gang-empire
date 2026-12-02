@@ -161,9 +161,185 @@ function createSnowflakes(stage: StageDef): Snowflake[] {
   return list;
 }
 
+export const CREW_PER_ERA_LIMIT = 5;
+
+const ERA_RECRUIT_NAMES: readonly string[] = [
+  'コタロウ', 'サクラ', 'タケシ', 'ユキ', 'レン',
+  'アオイ', 'ハルト', 'メイ', 'カイト', 'ヒナ',
+  'ソウタ', 'ツバサ', 'リク', 'ミオ', 'ケンジ',
+  'ナナ', 'ユウト', 'リン', 'シュン', 'カナ',
+  'ダイキ', 'エマ', 'マサト', 'ノア', 'レオ',
+];
+
+const ERA_RECRUIT_ALLIES: readonly import('../data/characters').AllyId[] = [
+  'ally_pochi',
+  'ally_tama',
+  'ally_kuro',
+  'ally_gori',
+];
+
+const ERA_RECRUIT_COLORS: readonly string[] = [
+  '#38bdf8',
+  '#f59e0b',
+  '#f472b6',
+  '#22c55e',
+  '#a78bfa',
+];
+
+export function getMaxCrewForEra(hqLevel: number): number {
+  return Math.max(1, Math.min(6, Math.floor(hqLevel))) * CREW_PER_ERA_LIMIT;
+}
+
+export function serializeCrewAssignment(a: Readonly<import('./types').CrewAssignment>): string {
+  if (a.kind === 'build_facility') return `build:${a.facilityId}`;
+  return a.kind;
+}
+
+export function parseCrewAssignment(raw: string | undefined): import('./types').CrewAssignment {
+  if (!raw || raw === 'auto') return { kind: 'auto' };
+  if (raw === 'guard') return { kind: 'guard' };
+  if (raw === 'develop_hq') return { kind: 'develop_hq' };
+  if (raw.startsWith('build:')) {
+    const fid = raw.slice('build:'.length) as FacilityId;
+    if (getStage1FacilityDef(fid)) {
+      return { kind: 'build_facility', facilityId: fid };
+    }
+  }
+  return { kind: 'auto' };
+}
+
+export function setCrewAssignment(
+  state: GameState,
+  henchmanId: string,
+  assignment: import('./types').CrewAssignment
+): boolean {
+  const h = state.henchmen.find((c) => c.id === henchmanId);
+  if (!h) return false;
+  h.assignment = assignment;
+  h.targetNodeId = null;
+  h.state = 'idle';
+  return true;
+}
+
+export function getCrewRecruitCost(state: Readonly<GameState>): ItemCostMap {
+  const idx = Math.max(0, state.recruitedCrewCount);
+  const era = state.hqLevel;
+  if (era === 1) {
+    return { wood: 35 + idx * 15, meat: 12 + idx * 6 };
+  }
+  if (era === 2) {
+    return { wood: 90 + idx * 25, cash: 260 + idx * 120 };
+  }
+  if (era === 3) {
+    return { wood: 180 + idx * 30, scrap: 35 + idx * 10, cash: 900 + idx * 280 };
+  }
+  if (era === 4) {
+    return { scrap: 90 + idx * 18, cash: 3200 + idx * 650 };
+  }
+  if (era === 5) {
+    return { scrap: 180 + idx * 24, ice: 65 + idx * 14, cash: 11000 + idx * 1800 };
+  }
+  return { scrap: 320 + idx * 30, ice: 160 + idx * 20, cash: 28000 + idx * 3500 };
+}
+
+export function canRecruitCrew(state: Readonly<GameState>): {
+  ok: boolean;
+  reason?: string;
+  cost: ItemCostMap;
+  current: number;
+  cap: number;
+} {
+  const cap = getMaxCrewForEra(state.hqLevel);
+  const current = state.henchmen.length;
+  const cost = getCrewRecruitCost(state);
+  if (state.hqLevel === 1) {
+    return {
+      ok: false,
+      reason: 'Era 1（原始）の仲間は雪原の氷から最大5人まで救出できます',
+      cost,
+      current,
+      cap,
+    };
+  }
+  if (current >= cap) {
+    return {
+      ok: false,
+      reason: `Era ${state.hqLevel} の部下上限（${cap}人）に到達！次の時代で+5人解放`,
+      cost,
+      current,
+      cap,
+    };
+  }
+  for (const [k, req] of Object.entries(cost)) {
+    if (typeof req !== 'number' || req <= 0) continue;
+    const have = getTotalItemCount(state.inventory, state.player.carriedStack, k as ItemId);
+    if (have < req) {
+      return { ok: false, reason: '資材不足', cost, current, cap };
+    }
+  }
+  return { ok: true, cost, current, cap };
+}
+
+export function spawnRecruitedCrewWorker(state: GameState, recruitIndex: number): Henchman | null {
+  const id = `recruit_${recruitIndex}`;
+  if (state.henchmen.some((h) => h.id === id)) return null;
+  if (state.henchmen.length >= getMaxCrewForEra(state.hqLevel)) return null;
+  const tech = computeTechBonuses(state.unlockedTechIds);
+  const allyId = ERA_RECRUIT_ALLIES[recruitIndex % ERA_RECRUIT_ALLIES.length];
+  const allyDef = ALLIES[allyId];
+  const name = ERA_RECRUIT_NAMES[recruitIndex % ERA_RECRUIT_NAMES.length];
+  const capColor = ERA_RECRUIT_COLORS[recruitIndex % ERA_RECRUIT_COLORS.length];
+  const angle = (recruitIndex * 1.15) % (Math.PI * 2);
+  const spawnX = state.stage.hqX + Math.cos(angle) * 90;
+  const spawnY = state.stage.hqY + Math.sin(angle) * 75;
+  const h: Henchman = {
+    id,
+    allyId,
+    name,
+    role: 'hauler',
+    assignment: { kind: 'auto' },
+    x: spawnX,
+    y: spawnY,
+    homeX: state.stage.hqX,
+    homeY: state.stage.hqY + 64,
+    vx: 0,
+    vy: 0,
+    facing: 1,
+    facingVisual: 1,
+    moveAngle: Math.PI / 2,
+    walkPhase: Math.random() * 6,
+    swingAnim: 0,
+    capColor,
+    carriedStack: [],
+    maxCarry: (allyDef?.baseCarry ?? 6) + tech.crewCarryBonus,
+    actionCooldown: 0,
+    state: 'idle',
+    targetNodeId: null,
+    targetRaiderId: null,
+  };
+  state.henchmen.push(h);
+  return h;
+}
+
+export function recruitCrewMember(state: GameState): Henchman | null {
+  const check = canRecruitCrew(state);
+  if (!check.ok) return null;
+  for (const [k, req] of Object.entries(check.cost)) {
+    if (typeof req !== 'number' || req <= 0) continue;
+    consumeItem(state.player.carriedStack, state.inventory, k as ItemId, req);
+  }
+  const idx = state.recruitedCrewCount;
+  const spawned = spawnRecruitedCrewWorker(state, idx);
+  if (spawned) {
+    state.recruitedCrewCount += 1;
+  }
+  return spawned;
+}
+
 export function spawnRescuedSurvivorWorker(state: GameState, surv: FrozenSurvivorState): void {
   const workerId = `rescued_${surv.id}`;
   if (state.henchmen.some((h) => h.id === workerId)) return;
+  if (state.henchmen.length >= getMaxCrewForEra(state.hqLevel)) return;
   const tech = computeTechBonuses(state.unlockedTechIds);
   const allyDef = ALLIES[surv.allyId];
   state.henchmen.push({
@@ -171,6 +347,7 @@ export function spawnRescuedSurvivorWorker(state: GameState, surv: FrozenSurvivo
     allyId: surv.allyId,
     name: surv.name,
     role: 'hauler',
+    assignment: { kind: 'auto' },
     x: surv.x,
     y: surv.y,
     homeX: state.stage.hqX,
@@ -196,6 +373,7 @@ export function spawnHenchmanForFacility(state: GameState, facilityId: FacilityI
   const def = getStage1FacilityDef(facilityId);
   if (!def || (def.kind !== 'henchman' && def.kind !== 'bodyguard')) return;
   if (state.henchmen.some((h) => h.id === facilityId)) return;
+  if (state.henchmen.length >= getMaxCrewForEra(state.hqLevel)) return;
 
   const allyDef = (def.allyId ? ALLIES[def.allyId] : undefined) ?? getAllyByFacilityId(facilityId);
   const role = def.kind === 'bodyguard' ? 'bodyguard' : 'hauler';
@@ -206,6 +384,7 @@ export function spawnHenchmanForFacility(state: GameState, facilityId: FacilityI
     allyId: allyDef?.id ?? 'ally_pochi',
     name: allyDef?.name ?? def.npcName ?? '子分',
     role,
+    assignment: role === 'bodyguard' ? { kind: 'guard' } : { kind: 'auto' },
     x: def.padX,
     y: def.padY,
     homeX: def.padX,
@@ -365,6 +544,7 @@ export function createInitialState(stage: StageDef = STAGE_1_SNOWLOT): GameState
     resourceSpeedMult: 1.0,
     remoteStreamTimer: 8.0,
     droneCooldown: 0,
+    recruitedCrewCount: 0,
     blizzardTimer: 65,
     blizzardActiveTimer: 0,
     goldenCrateTimer: stage.goldenBonus.firstSpawnSec,
@@ -475,6 +655,23 @@ export function hydrateStateFromSave(
     }
   }
 
+  // Restore recruited Era crew (respecting 5-per-Era limit)
+  const recruited = Math.max(0, Math.floor(save.recruitedCrewCount ?? 0));
+  state.recruitedCrewCount = recruited;
+  for (let i = 0; i < recruited; i++) {
+    spawnRecruitedCrewWorker(state, i);
+  }
+
+  // Restore explicit player-assigned crew roles
+  if (save.crewAssignments) {
+    for (const h of state.henchmen) {
+      const raw = save.crewAssignments[h.id];
+      if (raw) {
+        h.assignment = parseCrewAssignment(raw);
+      }
+    }
+  }
+
   const maxHp = getEffectiveMaxHp(state);
   state.player.maxHp = maxHp;
   state.player.hp = Math.min(maxHp, Math.max(1, save.hp || maxHp));
@@ -500,6 +697,14 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
   for (const [secId, paid] of Object.entries(state.grid.sectorPaid)) {
     if (Object.values(paid).some((v) => typeof v === 'number' && v > 0)) {
       sectorPaid[secId] = { ...paid };
+    }
+  }
+
+  const crewAssignments: Record<string, string> = {};
+  for (const h of state.henchmen) {
+    const encoded = serializeCrewAssignment(h.assignment);
+    if (encoded !== 'auto') {
+      crewAssignments[h.id] = encoded;
     }
   }
 
@@ -540,6 +745,8 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
     dayTime: state.dayNight.timeSec,
     feverMeter: state.fever.gauge,
     facilities,
+    ...(Object.keys(crewAssignments).length > 0 ? { crewAssignments } : {}),
+    ...(state.recruitedCrewCount > 0 ? { recruitedCrewCount: state.recruitedCrewCount } : {}),
     totalCashEarned: state.totalCashEarned,
     victoryShown: state.victoryShown,
     endlessMode: state.endlessMode,

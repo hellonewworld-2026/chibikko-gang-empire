@@ -66,6 +66,7 @@ export interface HudElements {
   elColdBanner: HTMLElement;
   elUpgradeBadge: HTMLElement;
   elTechBtn: HTMLElement;
+  elCrewBtn: HTMLElement;
   elUpgradesBtn: HTMLElement;
   elDoctrineBtn: HTMLElement;
   elControlsHint: HTMLElement;
@@ -157,6 +158,7 @@ export function queryHudElements(cb?: HudCallbacks): HudElements {
     elColdBanner: byId('cold-banner'),
     elUpgradeBadge: byId('upgrade-badge'),
     elTechBtn: byId('btn-tech'),
+    elCrewBtn: byId('btn-crew'),
     elUpgradesBtn: byId('btn-upgrades'),
     elDoctrineBtn: byId('btn-doctrine'),
     elControlsHint: byId('controls-hint'),
@@ -219,8 +221,8 @@ export function syncHud(
     hud.elFuelPill.classList.toggle('pill-danger', fuelPct < 28);
   }
 
-  // Tribe population / housing cap pill (shows once 1st survivor rescued!)
-  const pop = getRescuedPopulation(state.primitive);
+  // Crew / Population cap pill (strictly 5 per Era: Era 1 max 5 -> Era 6 max 30!)
+  const pop = isEra1 ? getRescuedPopulation(state.primitive) : state.henchmen.length;
   const popCap = getPopulationCap(state);
   hud.elPop.textContent = `${pop}/${popCap}`;
   hud.elPopPill.classList.toggle('hidden', isEra1 && pop === 0);
@@ -235,9 +237,10 @@ export function syncHud(
   hud.elCash.textContent = String(state.inventory.cash);
   hud.elCashPill.classList.toggle('hidden', isEra1);
 
-  // Progressive button reveal: clean tutorial -> Research on Bonfire Lv.2 -> Boss Upgrades on Stone Workshop!
+  // Progressive button reveal: Crew Roles on 1st crew -> Research on Bonfire Lv.2 -> Boss Upgrades on Stone Workshop!
   const workshopBuilt = Boolean(state.facilities.stone_workshop?.built);
   hud.elStatusBtn.classList.toggle('hidden', isEra1 && step < 4);
+  hud.elCrewBtn.classList.toggle('hidden', state.henchmen.length === 0 && isEra1);
   hud.elTechBtn.classList.toggle('hidden', isEra1 && state.primitive.bonfireLevel < 2);
   hud.elUpgradesBtn.classList.toggle('hidden', isEra1 && !workshopBuilt);
 
@@ -259,7 +262,7 @@ export function syncHud(
   }
 
   hud.elDayNight.textContent = `${dn.icon} ${dn.label}`;
-  hud.elCrew.textContent = `${state.henchmen.length}人 (上限${popCap})`;
+  hud.elCrew.textContent = `${state.henchmen.length}/${popCap}人（各時代5人）`;
   hud.elSectors.textContent = `${state.grid.unlockedSectorIds.length}/${ERA2_MIN_SECTORS}区画`;
 
   hud.elEra2ReqRow.classList.toggle('hidden', !isEra1);
