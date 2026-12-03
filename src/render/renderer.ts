@@ -1,6 +1,8 @@
 import type { SpriteAssetManager } from '../core/assets';
 import type { JoystickVisualState } from '../core/input';
 import type { GameSettings } from '../core/settings';
+import type { FacilityId } from '../data/stages/types';
+import { getFacilityWorldPos } from '../sim/facilityPos';
 import { isSurvivorVisible, isWorldPosRevealed } from '../sim/primitive';
 import { getNextObjective, getWarmRadius } from '../sim/state';
 import type { GameState } from '../sim/types';
@@ -31,6 +33,23 @@ interface Renderable {
   draw: (ctx: CanvasRenderingContext2D) => void;
 }
 
+export function screenToWorld(
+  clientX: number,
+  clientY: number,
+  rect: Readonly<DOMRect>,
+  viewWidth: number,
+  viewHeight: number,
+  state: Readonly<Pick<GameState, 'camX' | 'camY' | 'camZoom'>>
+): { x: number; y: number } {
+  const sx = clientX - rect.left;
+  const sy = clientY - rect.top;
+  const zoom = state.camZoom || 1;
+  return {
+    x: state.camX + (sx - viewWidth / 2) / zoom,
+    y: state.camY + (sy - viewHeight / 2) / zoom,
+  };
+}
+
 export class GameRenderer {
   private readonly groundCache = new GroundCache();
   private readonly lightMap = new DayNightLightMap();
@@ -48,7 +67,8 @@ export class GameRenderer {
     joystick: JoystickVisualState,
     assets: SpriteAssetManager,
     settings?: Readonly<GameSettings>,
-    dpr = 1
+    dpr = 1,
+    selectedFacilityId: FacilityId | null = null
   ): void {
     if (!Number.isFinite(width) || !Number.isFinite(height) || width < 2 || height < 2) return;
     const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
@@ -144,10 +164,22 @@ export class GameRenderer {
     for (const def of state.stage.facilities) {
       const fs = state.facilities[def.id];
       if (!fs.built) continue;
-      const nearFacility = Math.hypot(state.player.x - def.x, state.player.y - def.y) < 140;
+      const pos = getFacilityWorldPos(state, def);
+      const nearFacility = Math.hypot(state.player.x - pos.x, state.player.y - pos.y) < 140;
+      const isSelected = def.id === selectedFacilityId;
       renderables.push({
-        y: def.y + 20,
-        draw: (c) => drawFacilityBuilding(c, assets, def, fs, state.time, nearFacility, tdAlertActive),
+        y: pos.y + 20,
+        draw: (c) =>
+          drawFacilityBuilding(
+            c,
+            assets,
+            state,
+            def,
+            fs,
+            nearFacility || isSelected,
+            tdAlertActive,
+            isSelected
+          ),
       });
       if (
         fs.pendingCash >= 1 ||

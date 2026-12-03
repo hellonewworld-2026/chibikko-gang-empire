@@ -272,9 +272,10 @@ export function drawPlayerBoss(
 }
 
 function getHenchmanTaskTag(h: Readonly<Henchman>): string {
+  if (h.assignment.kind === 'defend') return `⚔️ 防衛 ${h.name}`;
+  if (h.assignment.kind === 'operate') return `🏪 運営 ${h.name}`;
   if (h.assignment.kind === 'build_facility') return `🔨 建設担当`;
   if (h.assignment.kind === 'develop_hq') return `🏗️ 開発担当`;
-  if (h.assignment.kind === 'guard' || h.role === 'bodyguard') return `🛡️ 防衛 ${h.name}`;
   switch (h.state) {
     case 'stoke_fire':
       return `🔥 薪くべ`;
@@ -284,13 +285,13 @@ function getHenchmanTaskTag(h: Readonly<Henchman>): string {
     case 'collect_cash':
       return `📦 回収`;
     case 'chase_raider':
-      return `🛡️ 撃退`;
+      return `⚔️ 撃退`;
     case 'return_wood':
       return `🪵 運搬`;
     case 'harvest':
       return `⛏️ ${h.name}`;
     default:
-      return `味方 ${h.name}`;
+      return `⛏️ ${h.name}`;
   }
 }
 
@@ -335,20 +336,40 @@ export function drawHenchman(
   hqLevel = 1
 ): void {
   const allyDef = ALLIES[h.allyId];
-  const moveRatio = h.state === 'idle' ? 0.15 : 0.85;
+  const moveRatio = h.state === 'idle' ? 0.15 : h.state === 'operate_facility' ? 0.45 : 0.85;
   const hop = Math.abs(Math.sin(h.walkPhase)) * 2.8 * moveRatio;
 
   ctx.save();
   ctx.translate(h.x, h.y);
 
-  // Unmistakable bright cyan-blue ALLY team ring & underfoot aura
-  const isAssignedWork =
-    h.assignment.kind === 'build_facility' || h.assignment.kind === 'develop_hq';
-  ctx.fillStyle = isAssignedWork ? 'rgba(250, 204, 21, 0.24)' : 'rgba(56, 189, 248, 0.26)';
+  // Colored strategic role aura & badge
+  let ringFill = 'rgba(56, 189, 248, 0.26)';
+  let ringStroke = '#38bdf8';
+  let pillFill = 'rgba(12, 34, 64, 0.86)';
+  let pillText = '#e0f2fe';
+
+  if (h.assignment.kind === 'defend') {
+    ringFill = 'rgba(239, 68, 68, 0.26)';
+    ringStroke = '#ef4444';
+    pillFill = 'rgba(127, 29, 29, 0.88)';
+    pillText = '#fecaca';
+  } else if (h.assignment.kind === 'operate') {
+    ringFill = 'rgba(16, 185, 129, 0.28)';
+    ringStroke = '#10b981';
+    pillFill = 'rgba(6, 78, 59, 0.90)';
+    pillText = '#a7f3d0';
+  } else if (h.assignment.kind === 'build_facility' || h.assignment.kind === 'develop_hq') {
+    ringFill = 'rgba(250, 204, 21, 0.24)';
+    ringStroke = '#facc15';
+    pillFill = 'rgba(66, 32, 6, 0.88)';
+    pillText = '#fef08a';
+  }
+
+  ctx.fillStyle = ringFill;
   ctx.beginPath();
   ctx.ellipse(0, 3, 14, 6.4, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = isAssignedWork ? '#facc15' : '#38bdf8';
+  ctx.strokeStyle = ringStroke;
   ctx.lineWidth = 2.2;
   ctx.beginPath();
   ctx.ellipse(0, 3, 14, 6.4, 0, 0, Math.PI * 2);
@@ -381,18 +402,18 @@ export function drawHenchman(
     ctx.fill();
   }
 
-  // Crisp compact cyan-bordered ally task/name badge
+  // Crisp compact role-colored ally task/name badge
   const tag = getHenchmanTaskTag(h);
   ctx.font = '800 9.5px "Noto Sans JP", system-ui, sans-serif';
   const tw = Math.max(42, ctx.measureText(tag).width + 10);
   const tagY = -52;
-  ctx.fillStyle = isAssignedWork ? 'rgba(66, 32, 6, 0.88)' : 'rgba(12, 34, 64, 0.86)';
-  ctx.strokeStyle = isAssignedWork ? '#facc15' : '#38bdf8';
+  ctx.fillStyle = pillFill;
+  ctx.strokeStyle = ringStroke;
   ctx.lineWidth = 1.3;
   roundRectPath(ctx, -tw / 2, tagY, tw, 15, 6);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = isAssignedWork ? '#fef08a' : '#e0f2fe';
+  ctx.fillStyle = pillText;
   ctx.textAlign = 'center';
   ctx.fillText(tag, 0, tagY + 10.8);
 

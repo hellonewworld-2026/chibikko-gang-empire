@@ -6,6 +6,7 @@ import {
   MOBS,
   type EnemyArchetype,
 } from '../data/characters';
+import { getFacilityEvolvedShortName, getFacilityTierStats } from '../data/facilityUpgrades';
 import { getItemDef, ITEM_IDS, type CarryItemId, type ItemCostMap, type ItemId } from '../data/items';
 import { getStage1FacilityDef, getStage1HqDef } from '../data/stages/stage1_snowlot';
 import type { FacilityDef } from '../data/stages/types';
@@ -23,6 +24,7 @@ import {
   spawnParticles,
 } from './effects';
 import { addEmpireScore, computeDoctrineModifiers } from './empire';
+import { getFacilityWorldPos } from './facilityPos';
 import { FEVER_DURATION, getFeverMultipliers, registerFeverAction, updateFever } from './fever';
 import {
   getEffectiveSectorCost,
@@ -50,7 +52,10 @@ import {
 } from './stack';
 import {
   createRaiderEntity,
+  getAllyCombatMultiplier,
+  getCrewRoleBonuses,
   getFacilityRepairCost,
+  getFeverGainMultiplier,
   getFortressAutoSpeedMult,
   getHarvestPower,
   getHarvestYieldMultiplier,
@@ -63,6 +68,7 @@ import {
   getRemainingCost,
   getWarmRadius,
   isCostSatisfied,
+  isFacilityOperated,
   isFacilityUnlockedNow,
   isHqUpgradeReadyToShow,
   isSectorVisibleNow,
@@ -87,10 +93,9 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 function triggerFeverGain(state: GameState, pts: number, cb?: SimCallbacks): void {
-  const doc = computeDoctrineModifiers(state.empire);
   // Era 6 Signature Ability: Neo-Overdrive extends Boss Time duration by +50%!
   state.fever.maxDuration = state.hqLevel >= 6 ? FEVER_DURATION * 1.5 : FEVER_DURATION;
-  const started = registerFeverAction(state.fever, pts, doc.feverGainMult);
+  const started = registerFeverAction(state.fever, pts, getFeverGainMultiplier(state));
   if (started) {
     cb?.onSfx?.('bossTime');
     state.screenShake = Math.max(state.screenShake, 8);
@@ -407,7 +412,7 @@ function updatePlayer(
     cb?.onSfx?.('faint');
     const lossParts: string[] = [];
     if (surv.droppedCount > 0) lossParts.push(`資材-${surv.droppedCount}`);
-    if (surv.droppedCash > 0) lossParts.push(`💵-${surv.droppedCash}`);
+    if (surv.droppedCash > 0) lossParts.push(`${state.hqLevel <= 3 ? '🪙' : '💵'}-${surv.droppedCash}`);
     const lossSuffix = lossParts.length > 0 ? `（${lossParts.join(' / ')}）` : '';
     const msg =
       surv.faintCause === 'cold'
@@ -596,7 +601,7 @@ function updatePlayer(
             state,
             nearObs.x,
             nearObs.y - 48,
-            `⛏️ ${prof.name} 開拓！ ${rewardStr} 💵+${res.cashReward}`,
+            `⛏️ ${prof.name} 開拓！ ${rewardStr} ${state.hqLevel <= 3 ? '🪙' : '💵'}+${res.cashReward}`,
             '#fef08a',
             1.18
           );
@@ -685,7 +690,7 @@ function updatePlayer(
             0.24 + i * 0.04
           );
         }
-        spawnFloatingText(state, fs.cashPileX, fs.cashPileY - 22, `+💵${amt}`, '#4ade80', 1.1);
+        spawnFloatingText(state, fs.cashPileX, fs.cashPileY - 22, `+${state.hqLevel <= 3 ? '🪙' : '💵'}${amt}`, '#4ade80', 1.1);
       }
       for (const [field, itemId, col] of [
         ['pendingWood', 'wood', '#fde68a'],
@@ -719,8 +724,9 @@ function updatePlayer(
     for (const def of stage.facilities) {
       const fs = state.facilities[def.id];
       if (fs.built || !isFacilityUnlockedNow(state, def)) continue;
-      if (Math.hypot(p.x - def.padX, p.y - def.padY) < 58) {
-        if (payTowardsPad(state, def.cost, fs.paid, def.padX, def.padY, cb)) {
+      const pos = getFacilityWorldPos(state, def);
+      if (Math.hypot(p.x - pos.padX, p.y - pos.padY) < 58) {
+        if (payTowardsPad(state, def.cost, fs.paid, pos.padX, pos.padY, cb)) {
           if (isCostSatisfied(def.cost, fs.paid)) {
             fs.built = true;
             fs.buildPopAnim = 1;
@@ -728,8 +734,8 @@ function updatePlayer(
             state.groundCacheDirty = true;
             cb?.onSfx?.('buildComplete');
             state.screenShake = Math.max(state.screenShake, 6);
-            spawnCelebrationConfetti(state, def.x, def.y, 26);
-            spawnFloatingText(state, def.x, def.y - 54, `🎉 ${def.shortName} 完成！`, '#fef08a', 1.25);
+            spawnCelebrationConfetti(state, pos.x, pos.y, 26);
+            spawnFloatingText(state, pos.x, pos.y - 54, `🎉 ${def.shortName} 完成！`, '#fef08a', 1.25);
             if (def.kind === 'henchman' || def.kind === 'bodyguard') {
               spawnHenchmanForFacility(state, def.id);
             }
@@ -746,9 +752,10 @@ function updatePlayer(
     for (const def of stage.facilities) {
       const fs = state.facilities[def.id];
       if (!fs.built || !fs.damaged) continue;
-      if (Math.hypot(p.x - def.padX, p.y - def.padY) < 62) {
+      const pos = getFacilityWorldPos(state, def);
+      if (Math.hypot(p.x - pos.padX, p.y - pos.padY) < 62) {
         const repairCost = getFacilityRepairCost(def);
-        if (payTowardsPad(state, repairCost, fs.repairPaid, def.padX, def.padY, cb)) {
+        if (payTowardsPad(state, repairCost, fs.repairPaid, pos.padX, pos.padY, cb)) {
           if (isCostSatisfied(repairCost, fs.repairPaid)) {
             fs.damaged = false;
             fs.hp = fs.maxHp;
@@ -757,8 +764,9 @@ function updatePlayer(
             fs.buildPopAnim = 1;
             state.groundCacheDirty = true;
             cb?.onSfx?.('buildComplete');
-            spawnCelebrationConfetti(state, def.x, def.y - 12, 18);
-            spawnFloatingText(state, def.x, def.y - 46, `🔧 ${def.shortName} を修復完了！`, '#86efac', 1.15);
+            spawnCelebrationConfetti(state, pos.x, pos.y - 12, 18);
+            const facName = getFacilityEvolvedShortName(def, fs.eraTier);
+            spawnFloatingText(state, pos.x, pos.y - 46, `🔧 ${facName} を修復完了！`, '#86efac', 1.15);
             cb?.onSave?.(state);
           }
         }
@@ -901,7 +909,8 @@ function hitResourceNode(
   node: ResourceNodeState,
   damage: number,
   byPlayer: boolean,
-  cb?: SimCallbacks
+  cb?: SimCallbacks,
+  crewYieldMult = 1
 ): Record<CarryItemId, number> {
   const prof = state.stage.nodeProfiles[node.kind];
   const doc = computeDoctrineModifiers(state.empire);
@@ -917,7 +926,7 @@ function hitResourceNode(
   const gained: Record<CarryItemId, number> = { wood: 0, stone: 0, meat: 0, fur: 0, scrap: 0, ice: 0 };
 
   if (node.hp <= 0) {
-    const yieldMult = byPlayer ? getHarvestYieldMultiplier(state) : 1;
+    const yieldMult = byPlayer ? getHarvestYieldMultiplier(state) : crewYieldMult;
     for (const [k, amt] of Object.entries(prof.yields)) {
       if (typeof amt !== 'number' || amt <= 0) continue;
       const itemId = k as CarryItemId;
@@ -935,7 +944,7 @@ function hitResourceNode(
           state.inventory.cash += bonusCash;
           state.totalCashEarned += bonusCash;
           cb?.onSfx?.('cash');
-          spawnFloatingText(state, node.x, node.y - 44, `💰 氷交易 +💵${bonusCash}`, '#4ade80', 1.0);
+          spawnFloatingText(state, node.x, node.y - 44, `💰 氷交易 +${state.hqLevel <= 3 ? '🪙' : '💵'}${bonusCash}`, '#4ade80', 1.0);
         }
         for (let i = 0; i < Math.min(3, finalAmt); i++) {
           spawnFlyingItem(
@@ -969,7 +978,7 @@ function hitResourceNode(
         state.totalCashEarned += cashBonus;
         cb?.onSfx?.('cash');
         spawnCelebrationConfetti(state, node.x, node.y, 18);
-        spawnFloatingText(state, node.x, node.y - 52, `✨ +💵${cashBonus}！`, '#4ade80', 1.25);
+        spawnFloatingText(state, node.x, node.y - 52, `✨ +${state.hqLevel <= 3 ? '🪙' : '💵'}${cashBonus}！`, '#4ade80', 1.25);
       }
       triggerFeverGain(state, 9, cb);
     }
@@ -1045,7 +1054,7 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
           state,
           state.stage.hqX,
           state.stage.hqY - 62,
-          `🚂 遠隔送金 +💵${streamedTotal}`,
+          `🚂 遠隔送金 +${state.hqLevel <= 3 ? '🪙' : '💵'}${streamedTotal}`,
           '#4ade80',
           1.05
         );
@@ -1057,33 +1066,40 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
     const fs = state.facilities[def.id];
     if (!fs.built) continue;
 
+    const pos = getFacilityWorldPos(state, def);
     if (fs.buildPopAnim > 0) fs.buildPopAnim = Math.max(0, fs.buildPopAnim - dt * 2.5);
     if (fs.flashTimer > 0) fs.flashTimer = Math.max(0, fs.flashTimer - dt * 3);
     if (fs.underAttackTimer > 0) fs.underAttackTimer = Math.max(0, fs.underAttackTimer - dt);
 
     if (fs.damaged) {
       if (Math.random() < dt * 2.2) {
-        spawnParticles(state, def.x + (Math.random() - 0.5) * 26, def.y - 18, '#475569', 1, 'smoke', 22);
+        spawnParticles(state, pos.x + (Math.random() - 0.5) * 26, pos.y - 18, '#475569', 1, 'smoke', 22);
       }
       continue;
     }
 
     // Intact facilities gently auto-repair once raiders are repelled (fast repair if Boss stands nearby)
     if (fs.hp < fs.maxHp && fs.underAttackTimer <= 0) {
-      const bossNear = Math.hypot(state.player.x - def.x, state.player.y - def.y) < 130;
+      const bossNear = Math.hypot(state.player.x - pos.x, state.player.y - pos.y) < 130;
       fs.hp = Math.min(fs.maxHp, fs.hp + (bossNear ? 28 : 6) * dt);
     }
 
+    const hasOperator = isFacilityOperated(state, def.id);
+    const tierStats = getFacilityTierStats(def, fs.eraTier, hasOperator);
+    const autoCollectHere = instantAutoCollect || hasOperator;
+
     if (def.kind === 'shop' || def.kind === 'vault') {
       const rateMult =
-        (def.kind === 'shop' ? tech.customerSpawnMult * doc.customerSpeedMult : 1) * speedMult;
+        (def.kind === 'shop' ? tech.customerSpawnMult * doc.customerSpeedMult : 1) *
+        speedMult *
+        tierStats.operatorCycleMult;
       fs.cycleTimer += dt * rateMult;
-      const cycle = def.cycleTime ?? 3;
+      const cycle = tierStats.cycleTime;
       if (fs.cycleTimer >= cycle) {
         fs.cycleTimer -= cycle;
         if (def.kind === 'vault') {
-          const earn = Math.round((def.cashPerCycle ?? 40) * incomeMult);
-          if (instantAutoCollect) {
+          const earn = Math.round(tierStats.cashPerCycle * incomeMult);
+          if (autoCollectHere) {
             state.inventory.cash += earn;
             state.totalCashEarned += earn;
           } else {
@@ -1097,8 +1113,8 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
           if (activeForShop < 4 && state.customers.length < 24) {
             spawnCustomerForShop(state, def);
           } else {
-            const earn = Math.round((def.cashPerCycle ?? 6) * incomeMult);
-            if (instantAutoCollect) {
+            const earn = Math.round(tierStats.cashPerCycle * incomeMult);
+            if (autoCollectHere) {
               state.inventory.cash += earn;
               state.totalCashEarned += earn;
             } else {
@@ -1109,27 +1125,44 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
         }
       }
     } else if (def.kind === 'generator') {
-      const hearthMult = state.facilities.cooking_hearth?.built && !state.facilities.cooking_hearth?.damaged ? 1.22 : 1.0;
-      fs.cycleTimer += dt * hearthMult * speedMult * fortressAutoMult;
-      const cycle = def.cycleTime ?? 4.5;
+      // Unified hearth bonus comes solely from fortressAutoMult (no double-counting!)
+      fs.cycleTimer += dt * speedMult * fortressAutoMult * tierStats.operatorCycleMult;
+      const cycle = tierStats.cycleTime;
       if (fs.cycleTimer >= cycle) {
         fs.cycleTimer -= cycle;
-        const outputs: ReadonlyArray<readonly [number | undefined, 'pendingWood' | 'pendingStone' | 'pendingMeat' | 'pendingFur' | 'pendingScrap' | 'pendingIce', CarryItemId]> = [
-          [def.woodPerCycle, 'pendingWood', 'wood'],
-          [def.stonePerCycle, 'pendingStone', 'stone'],
-          [def.meatPerCycle, 'pendingMeat', 'meat'],
-          [def.furPerCycle, 'pendingFur', 'fur'],
-          [def.scrapPerCycle, 'pendingScrap', 'scrap'],
-          [def.icePerCycle, 'pendingIce', 'ice'],
+        const outputs: ReadonlyArray<
+          readonly [
+            number,
+            'pendingWood' | 'pendingStone' | 'pendingMeat' | 'pendingFur' | 'pendingScrap' | 'pendingIce',
+            CarryItemId,
+          ]
+        > = [
+          [tierStats.woodPerCycle, 'pendingWood', 'wood'],
+          [tierStats.stonePerCycle, 'pendingStone', 'stone'],
+          [tierStats.meatPerCycle, 'pendingMeat', 'meat'],
+          [tierStats.furPerCycle, 'pendingFur', 'fur'],
+          [tierStats.scrapPerCycle, 'pendingScrap', 'scrap'],
+          [tierStats.icePerCycle, 'pendingIce', 'ice'],
         ];
         for (const [perCycle, field, itemId] of outputs) {
-          if (!perCycle) continue;
+          if (perCycle <= 0) continue;
           const produced = Math.max(1, Math.round(perCycle * doc.generatorYieldMult));
-          if (instantAutoCollect) {
+          if (autoCollectHere) {
             state.inventory[itemId] += produced;
           } else {
             const matCap = Math.max(60, Math.round(produced * 20));
             fs[field] = Math.min(matCap, fs[field] + produced);
+          }
+        }
+        // Higher-era secondary cash yield (e.g. hunter_lodge Tier 4+)
+        if (tierStats.secondaryCashPerCycle > 0) {
+          const bonusCash = Math.round(tierStats.secondaryCashPerCycle * incomeMult);
+          if (autoCollectHere) {
+            state.inventory.cash += bonusCash;
+            state.totalCashEarned += bonusCash;
+          } else {
+            const cashCap = Math.max(1200, Math.round(bonusCash * 25));
+            fs.pendingCash = Math.min(cashCap, fs.pendingCash + bonusCash);
           }
         }
         fs.flashTimer = 1;
@@ -1138,11 +1171,11 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
     } else if (def.kind === 'turret') {
       if (fs.turretCooldown > 0) fs.turretCooldown -= dt;
       if (fs.turretCooldown <= 0 && state.raiders.length > 0) {
-        const range = (def.range ?? 340) * doc.turretRangeMult;
+        const range = tierStats.range * doc.turretRangeMult;
         let target: Raider | null = null;
         let bestScore = Infinity;
         for (const r of state.raiders) {
-          const d = Math.hypot(r.x - def.x, r.y - def.y);
+          const d = Math.hypot(r.x - pos.x, r.y - pos.y);
           if (d >= range) continue;
           // Prioritize active base raiders over distant camp guards (classic TD target priority)
           const score = r.campId === null && !r.fleeing ? d * 0.55 : d;
@@ -1152,26 +1185,26 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
           }
         }
         if (target) {
-          const ang = Math.atan2(target.y - def.y, target.x - def.x);
+          const ang = Math.atan2(target.y - pos.y, target.x - pos.x);
           fs.turretAngle = ang;
-          fs.turretCooldown = def.cycleTime ?? 0.7;
+          fs.turretCooldown = tierStats.cycleTime;
           fs.flashTimer = 0.8;
           const speed = 500;
           state.projectiles.push({
             id: state.nextEntityId++,
-            x: def.x + Math.cos(ang) * 20,
-            y: def.y - 26 + Math.sin(ang) * 14,
+            x: pos.x + Math.cos(ang) * 20,
+            y: pos.y - 26 + Math.sin(ang) * 14,
             vx: Math.cos(ang) * speed,
             vy: Math.sin(ang) * speed,
             targetId: target.id,
-            damage: Math.round((def.damage ?? 16) * doc.turretDamageMult),
+            damage: Math.round(tierStats.damage * doc.turretDamageMult),
             color:
-              def.id === 'laser_turret_north'
+              def.id === 'laser_turret_north' || fs.eraTier >= 5
                 ? '#a855f7'
                 : def.id === 'turret_west'
                 ? '#38bdf8'
                 : '#f97316',
-            radius: def.id === 'laser_turret_north' ? 7 : def.id === 'turret_west' ? 6 : 8,
+            radius: def.id === 'laser_turret_north' || fs.eraTier >= 5 ? 7 : def.id === 'turret_west' ? 6 : 8,
             life: 1.4,
           });
           cb?.onSfx?.('shoot');
@@ -1188,8 +1221,9 @@ function spawnCustomerForShop(state: GameState, def: FacilityDef): void {
   const dist = Math.max(getWarmRadius(state) + 70, 380);
   const startX = clamp(state.stage.hqX + Math.cos(ang) * dist, 150, state.stage.worldWidth - 150);
   const startY = clamp(state.stage.hqY + Math.sin(ang) * dist, 150, state.stage.worldHeight - 150);
+  const pos = getFacilityWorldPos(state, def);
 
-  const initFacing = def.x >= startX ? 1 : -1;
+  const initFacing = pos.x >= startX ? 1 : -1;
   state.customers.push({
     id: state.nextEntityId++,
     archetype,
@@ -1202,7 +1236,7 @@ function spawnCustomerForShop(state: GameState, def: FacilityDef): void {
     hairColor: mobDef.hairColor,
     facing: initFacing,
     facingVisual: initFacing,
-    moveAngle: Math.atan2(def.y - startY, def.x - startX),
+    moveAngle: Math.atan2(pos.y - startY, pos.x - startX),
     walkPhase: Math.random() * 6,
     exitX: startX,
     exitY: startY,
@@ -1221,12 +1255,13 @@ function updateCustomers(state: GameState, dt: number, cb?: SimCallbacks): void 
       state.customers.splice(i, 1);
       continue;
     }
+    const pos = getFacilityWorldPos(state, def);
     const mobDef = MOBS[c.archetype];
     const speed = mobDef.walkSpeed * doc.customerSpeedMult;
 
     if (c.state === 'walking_in') {
-      const tx = def.padX + (Math.sin(c.id) * 18);
-      const ty = def.padY - 12;
+      const tx = pos.padX + Math.sin(c.id) * 18;
+      const ty = pos.padY - 12;
       const dx = tx - c.x;
       const dy = ty - c.y;
       const d = Math.hypot(dx, dy);
@@ -1244,8 +1279,10 @@ function updateCustomers(state: GameState, dt: number, cb?: SimCallbacks): void 
       c.timer -= dt;
       if (c.timer <= 0) {
         const fs = state.facilities[def.id];
-        const earn = Math.max(1, Math.round((def.cashPerCycle ?? 6) * mobDef.spendMult * incomeMult));
-        if (instantAutoCollect) {
+        const hasOp = isFacilityOperated(state, def.id);
+        const tierStats = getFacilityTierStats(def, fs.eraTier, hasOp);
+        const earn = Math.max(1, Math.round(tierStats.cashPerCycle * mobDef.spendMult * incomeMult));
+        if (instantAutoCollect || hasOp) {
           state.inventory.cash += earn;
           state.totalCashEarned += earn;
         } else {
@@ -1261,7 +1298,7 @@ function updateCustomers(state: GameState, dt: number, cb?: SimCallbacks): void 
           state.inventory.cash += tip;
           state.totalCashEarned += tip;
           cb?.onSfx?.('cash');
-          spawnFloatingText(state, c.x, c.y - 38, `👑 おひねり +💵${tip}`, '#e879f9', 0.95);
+          spawnFloatingText(state, c.x, c.y - 38, `👑 おひねり +${state.hqLevel <= 3 ? '🪙' : '💵'}${tip}`, '#e879f9', 0.95);
         }
 
         c.state = 'walking_out';
@@ -1291,6 +1328,7 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
   const playerTier = getPlayerToolTier(state);
   const tech = computeTechBonuses(state.unlockedTechIds);
   const doc = computeDoctrineModifiers(state.empire);
+  const allyCombatMult = getAllyCombatMultiplier(state);
   const stage = state.stage;
   const warmR = getWarmRadius(state);
 
@@ -1301,6 +1339,7 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
 
   for (const h of state.henchmen) {
     const allyDef = ALLIES[h.allyId];
+    const roleBonus = getCrewRoleBonuses(h.assignment);
     const speed = getHenchmanSpeed(state, (allyDef?.speedMult ?? 1) * 1.18);
     h.maxCarry = (allyDef?.baseCarry ?? 6) + tech.crewCarryBonus;
     if (h.swingAnim > 0) h.swingAnim = Math.max(0, h.swingAnim - dt * 5);
@@ -1308,16 +1347,96 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
     h.facingVisual += (h.facing - h.facingVisual) * Math.min(1, dt * 14);
 
     // -------------------------------------------------------------------------
-    // ROLE 1: Dedicated Guard / Bodyguard (Extended Raider Interception)
+    // ROLE 1: Dedicated Facility Operator (operate)
+    // Stations at assigned built facility: +45% shop/gen speed + auto-collect,
+    // +35% turret fire/dmg, or +35% support aura! NEVER spends player inventory!
+    // -------------------------------------------------------------------------
+    if (h.assignment.kind === 'operate') {
+      const targetDef = getStage1FacilityDef(h.assignment.facilityId);
+      const fs = targetDef ? state.facilities[targetDef.id] : undefined;
+      if (!targetDef || !fs || !fs.built) {
+        h.assignment = { kind: 'gather' };
+      } else {
+        const pos = getFacilityWorldPos(state, targetDef);
+        const stationX = pos.x + 28;
+        const stationY = pos.y + 18;
+        const dx = stationX - h.x;
+        const dy = stationY - h.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 26) {
+          h.state = 'collect_hut';
+          h.x += (dx / d) * speed * dt;
+          h.y += (dy / d) * speed * dt;
+          h.facing = dx >= 0 ? 1 : -1;
+          h.walkPhase += dt * 10;
+        } else if (fs.damaged) {
+          h.state = 'idle';
+          h.facing = pos.x >= h.x ? 1 : -1;
+        } else {
+          h.state = 'operate_facility';
+          h.facing = pos.x >= h.x ? 1 : -1;
+          h.walkPhase += dt * 3;
+          // Auto-collect any existing pending pile directly into player inventory!
+          if (h.actionCooldown <= 0) {
+            h.actionCooldown = 1.15;
+            h.swingAnim = 0.7;
+            if (fs.pendingCash >= 1) {
+              const amt = Math.floor(fs.pendingCash);
+              fs.pendingCash -= amt;
+              state.inventory.cash += amt;
+              state.totalCashEarned += amt;
+              spawnFlyingItem(state, 'cash', fs.cashPileX, fs.cashPileY, stage.hqX, stage.hqY - 18, 0.3);
+              spawnFloatingText(state, fs.cashPileX, fs.cashPileY - 22, `🏪 +${state.hqLevel <= 3 ? '🪙' : '💵'}${amt}`, '#4ade80', 0.9);
+            }
+            let collectedTotal = 0;
+            let lastItem: CarryItemId = 'wood';
+            for (const [field, itemId] of [
+              ['pendingWood', 'wood'],
+              ['pendingStone', 'stone'],
+              ['pendingMeat', 'meat'],
+              ['pendingFur', 'fur'],
+              ['pendingScrap', 'scrap'],
+              ['pendingIce', 'ice'],
+            ] as const) {
+              const amt = Math.floor(fs[field]);
+              if (amt >= 1) {
+                fs[field] -= amt;
+                state.inventory[itemId] += amt;
+                collectedTotal += amt;
+                lastItem = itemId;
+              }
+            }
+            if (collectedTotal > 0) {
+              spawnFlyingItem(state, lastItem, fs.cashPileX, fs.cashPileY, stage.hqX, stage.hqY - 16, 0.3);
+              spawnFloatingText(
+                state,
+                fs.cashPileX,
+                fs.cashPileY - 24,
+                `🏪 +${getItemDef(lastItem).icon}${collectedTotal}`,
+                '#fde68a',
+                0.88
+              );
+            } else {
+              spawnParticles(state, pos.x, pos.y - 16, '#fbbf24', 2, 'star', 45);
+            }
+          }
+        }
+        continue;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // ROLE 2: Dedicated Combat / Fortress Defender (defend)
+    // 620px intercept radius, +45% attack damage, +35% max HP, hunts hostile wildlife!
     // Never spends Boss's resources!
     // -------------------------------------------------------------------------
-    if (h.assignment.kind === 'guard') {
+    if (h.assignment.kind === 'defend') {
       let target: Raider | null = null;
-      let bestD = 560;
+      let bestD = 620;
       for (const r of state.raiders) {
         const dFromHq = Math.hypot(r.x - stage.hqX, r.y - stage.hqY);
         const dFromMe = Math.hypot(r.x - h.x, r.y - h.y);
-        if ((r.campId === null || dFromHq < warmR + 200 || dFromMe < 260) && dFromMe < bestD) {
+        if ((r.campId === null || dFromHq < warmR + 240 || dFromMe < 300) && dFromMe < bestD) {
           bestD = dFromMe;
           target = r;
         }
@@ -1328,54 +1447,98 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
         const dy = target.y - h.y;
         const d = Math.hypot(dx, dy);
         if (d > 42) {
-          h.x += (dx / d) * (speed * 1.15) * dt;
-          h.y += (dy / d) * (speed * 1.15) * dt;
+          h.x += (dx / d) * (speed * 1.18) * dt;
+          h.y += (dy / d) * (speed * 1.18) * dt;
           h.facing = dx >= 0 ? 1 : -1;
           h.walkPhase += dt * 11;
         } else if (h.actionCooldown <= 0) {
-          h.actionCooldown = 0.55;
+          h.actionCooldown = 0.48;
           h.swingAnim = 1;
           h.facing = dx >= 0 ? 1 : -1;
           const dmg = Math.round(
-            getBaseBodyguardDamage(state.upgrades.power) * doc.combatAttackMult * tech.combatDamageMult
+            getBaseBodyguardDamage(state.upgrades.power) *
+              roleBonus.attackDamageMult *
+              allyCombatMult *
+              doc.combatAttackMult *
+              tech.combatDamageMult
           );
           damageRaider(state, target, dmg, h.x, h.y, cb);
           cb?.onSfx?.('bonk');
         }
       } else {
-        h.state = 'idle';
-        const patrolAngle = state.time * 0.55 + (h.id.charCodeAt(0) % 7);
-        const patrolX = stage.hqX + Math.cos(patrolAngle) * 165;
-        const patrolY = stage.hqY + Math.sin(patrolAngle) * 135;
-        const dx = patrolX - h.x;
-        const dy = patrolY - h.y;
-        const d = Math.hypot(dx, dy);
-        if (d > 10) {
-          h.x += (dx / d) * (speed * 0.65) * dt;
-          h.y += (dy / d) * (speed * 0.65) * dt;
-          h.facing = dx >= 0 ? 1 : -1;
-          h.walkPhase += dt * 7;
+        // Intercept hostile wildlife near territory when no raiders are present
+        let wildTarget: WildAnimal | null = null;
+        let bestWildD = 420;
+        for (const a of state.wildlife) {
+          if (a.species === 'rabbit') continue;
+          if (!isWorldPosRevealed(state, a.x, a.y)) continue;
+          const dFromHq = Math.hypot(a.x - stage.hqX, a.y - stage.hqY);
+          const dFromMe = Math.hypot(a.x - h.x, a.y - h.y);
+          if (dFromHq < warmR + 260 && dFromMe < bestWildD) {
+            bestWildD = dFromMe;
+            wildTarget = a;
+          }
+        }
+        if (wildTarget) {
+          h.state = 'chase_raider';
+          const dx = wildTarget.x - h.x;
+          const dy = wildTarget.y - h.y;
+          const d = Math.hypot(dx, dy);
+          if (d > 44) {
+            h.x += (dx / d) * (speed * 1.1) * dt;
+            h.y += (dy / d) * (speed * 1.1) * dt;
+            h.facing = dx >= 0 ? 1 : -1;
+            h.walkPhase += dt * 10.5;
+          } else if (h.actionCooldown <= 0) {
+            h.actionCooldown = 0.52;
+            h.swingAnim = 1;
+            h.facing = dx >= 0 ? 1 : -1;
+            const dmg = Math.round(
+              getBaseBodyguardDamage(state.upgrades.power) *
+                roleBonus.attackDamageMult *
+                allyCombatMult *
+                doc.combatAttackMult *
+                tech.combatDamageMult
+            );
+            damageWildAnimal(state, wildTarget, dmg, h.x, h.y, cb);
+            cb?.onSfx?.('bonk');
+          }
+        } else {
+          h.state = 'idle';
+          const patrolAngle = state.time * 0.55 + (h.id.charCodeAt(0) % 7);
+          const patrolX = stage.hqX + Math.cos(patrolAngle) * 205;
+          const patrolY = stage.hqY + Math.sin(patrolAngle) * 165;
+          const dx = patrolX - h.x;
+          const dy = patrolY - h.y;
+          const d = Math.hypot(dx, dy);
+          if (d > 10) {
+            h.x += (dx / d) * (speed * 0.68) * dt;
+            h.y += (dy / d) * (speed * 0.68) * dt;
+            h.facing = dx >= 0 ? 1 : -1;
+            h.walkPhase += dt * 7;
+          }
         }
       }
       continue;
     }
 
     // -------------------------------------------------------------------------
-    // ROLE 2: Explicitly Assigned Facility Builder (build_facility)
+    // ROLE 3: Explicitly Assigned Facility Builder (build_facility)
     // ONLY crew explicitly assigned by the player build/spend on that specific facility!
     // -------------------------------------------------------------------------
     if (h.assignment.kind === 'build_facility') {
       const targetDef = getStage1FacilityDef(h.assignment.facilityId);
       const fs = targetDef ? state.facilities[targetDef.id] : undefined;
       if (!targetDef || !fs || fs.built) {
-        h.assignment = { kind: 'auto' };
+        h.assignment = { kind: 'gather' };
       } else if (isFacilityUnlockedNow(state, targetDef)) {
+        const pos = getFacilityWorldPos(state, targetDef);
         const rem = getRemainingCost(targetDef.cost, fs.paid);
         const canContribute = ITEM_IDS.some((id) => (rem[id] ?? 0) > 0 && state.inventory[id] > 0);
         if (canContribute) {
           h.state = 'build_assist';
-          const dx = targetDef.padX - h.x;
-          const dy = targetDef.padY - h.y;
+          const dx = pos.padX - h.x;
+          const dy = pos.padY - h.y;
           const d = Math.hypot(dx, dy);
           if (d < 52) {
             if (h.actionCooldown <= 0) {
@@ -1391,21 +1554,21 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
                 fs.paid[itemId] = (fs.paid[itemId] ?? 0) + stepAmt;
                 h.actionCooldown = 0.28;
                 h.swingAnim = 1;
-                spawnFlyingItem(state, itemId, h.x, h.y - 22, targetDef.padX, targetDef.padY - 8, 0.22);
-                spawnParticles(state, targetDef.padX, targetDef.padY, '#fde047', 4, 'rect', 70);
+                spawnFlyingItem(state, itemId, h.x, h.y - 22, pos.padX, pos.padY - 8, 0.22);
+                spawnParticles(state, pos.padX, pos.padY, '#fde047', 4, 'rect', 70);
 
                 if (isCostSatisfied(targetDef.cost, fs.paid)) {
                   fs.built = true;
                   fs.buildPopAnim = 1;
                   addEmpireScore(state.empire, targetDef.doctrineAffinity, targetDef.doctrineScorePoints);
                   state.groundCacheDirty = true;
-                  h.assignment = { kind: 'auto' };
+                  h.assignment = { kind: 'gather' };
                   cb?.onSfx?.('buildComplete');
-                  spawnCelebrationConfetti(state, targetDef.x, targetDef.y, 24);
+                  spawnCelebrationConfetti(state, pos.x, pos.y, 24);
                   spawnFloatingText(
                     state,
-                    targetDef.x,
-                    targetDef.y - 54,
+                    pos.x,
+                    pos.y - 54,
                     `🔨 ${h.name}が担当の${targetDef.shortName}を完成！`,
                     '#fef08a',
                     1.15
@@ -1431,11 +1594,11 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
     }
 
     // -------------------------------------------------------------------------
-    // ROLE 3: Explicitly Assigned HQ / Bonfire Developer (develop_hq)
+    // ROLE 4: Explicitly Assigned HQ / Bonfire Developer (develop_hq)
     // Tends Era 1 Bonfire & develops Bonfire / HQ Era upgrades when explicitly assigned!
     // -------------------------------------------------------------------------
     if (h.assignment.kind === 'develop_hq') {
-      // 3a. Era 1 Bonfire Stoking
+      // 4a. Era 1 Bonfire Stoking
       const hasWoodToStoke = state.inventory.wood >= 1 || h.carriedStack.includes('wood');
       if (state.hqLevel === 1 && state.primitive.bonfireFuel < 78 && hasWoodToStoke) {
         h.state = 'stoke_fire';
@@ -1472,7 +1635,7 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
         continue;
       }
 
-      // 3b. Era 1 Bonfire Upgrade Development (Lv 1 -> 5)
+      // 4b. Era 1 Bonfire Upgrade Development (Lv 1 -> 5)
       if (state.hqLevel === 1 && state.primitive.tutorialStep >= 6 && state.primitive.bonfireLevel < 5) {
         const bonfireCost = getBonfireUpgradeCost(state.primitive.bonfireLevel);
         if (bonfireCost) {
@@ -1523,7 +1686,7 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
         }
       }
 
-      // 3c. HQ Era Upgrade / Era 6 Monument Development
+      // 4c. HQ Era Upgrade / Era 6 Monument Development
       if (isHqUpgradeReadyToShow(state)) {
         const hqDef = getStage1HqDef(state.hqLevel);
         const rem = getRemainingCost(hqDef.upgradeCost, state.hqPaid);
@@ -1596,15 +1759,15 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
     }
 
     // -------------------------------------------------------------------------
-    // DEFAULT ROLE (auto): STRICTLY Resource Acquisition & Raider Repelling ONLY!
-    // Unassigned crew NEVER spend Boss's resources (facilities, sectors, bonfire, HQ)!
-    // 1. Repel Intruding Raiders -> 2. Return Full Stack -> 3. Collect Huts/Cash -> 4. Harvest Nodes
+    // DEFAULT ROLE (gather): Resource Acquisition Specialist (+35% speed, +25% yield!)
+    // Unassigned / gather crew NEVER spend Boss's resources!
+    // 1. Emergency Base Intruder Repel -> 2. Return Full Stack -> 3. Collect Piles -> 4. Harvest Nodes
     // -------------------------------------------------------------------------
 
-    // Priority 1: Repel intruding raiders attacking the fortress!
-    if (defendersAssigned < 3 && state.raiders.length > 0) {
+    // Priority 1: Emergency repel intruding base raiders (up to 2 fallback responders)
+    if (defendersAssigned < 2 && state.raiders.length > 0) {
       let intruder: Raider | null = null;
-      let bestD = 340;
+      let bestD = 320;
       for (const r of state.raiders) {
         if (r.fleeing) continue;
         const dHq = Math.hypot(r.x - stage.hqX, r.y - stage.hqY);
@@ -1629,7 +1792,10 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
           h.actionCooldown = 0.72;
           h.swingAnim = 1;
           h.facing = dx >= 0 ? 1 : -1;
-          const dmg = Math.max(10, Math.round(getBaseBodyguardDamage(state.upgrades.power) * 0.55));
+          const dmg = Math.max(
+            10,
+            Math.round(getBaseBodyguardDamage(state.upgrades.power) * 0.55 * allyCombatMult)
+          );
           damageRaider(state, intruder, dmg, h.x, h.y, cb);
           cb?.onSfx?.('bonk');
         }
@@ -1702,7 +1868,7 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
           state.inventory.cash += amt;
           state.totalCashEarned += amt;
           spawnFlyingItem(state, 'cash', fs.cashPileX, fs.cashPileY, stage.hqX, stage.hqY - 18, 0.32);
-          spawnFloatingText(state, fs.cashPileX, fs.cashPileY - 22, `+💵${amt}`, '#4ade80', 0.92);
+          spawnFloatingText(state, fs.cashPileX, fs.cashPileY - 22, `+${state.hqLevel <= 3 ? '🪙' : '💵'}${amt}`, '#4ade80', 0.92);
         }
         let collectedTotal = 0;
         let lastItem: CarryItemId = 'wood';
@@ -1743,7 +1909,7 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
       continue;
     }
 
-    // Priority 6: Harvest nearest eligible revealed resource node (spreading workers cleanly!)
+    // Priority 4: Harvest nearest eligible revealed resource node (+35% speed & +25% yield for gather role!)
     let targetNode = h.targetNodeId
       ? state.nodes.find(
           (n) =>
@@ -1790,10 +1956,18 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
         h.facing = dx >= 0 ? 1 : -1;
         h.walkPhase += dt * 10;
       } else if (h.actionCooldown <= 0) {
-        h.actionCooldown = 0.50 / Math.min(2.2, getFortressAutoSpeedMult(state));
+        h.actionCooldown =
+          0.5 / (Math.min(2.2, getFortressAutoSpeedMult(state)) * roleBonus.harvestSpeedMult);
         h.swingAnim = 1;
         h.facing = dx >= 0 ? 1 : -1;
-        const gained = hitResourceNode(state, targetNode, (allyDef?.harvestPower ?? 1.4) * 1.2, false);
+        const gained = hitResourceNode(
+          state,
+          targetNode,
+          (allyDef?.harvestPower ?? 1.4) * 1.2 * roleBonus.harvestSpeedMult,
+          false,
+          undefined,
+          roleBonus.harvestYieldMult
+        );
         for (const [k, amt] of Object.entries(gained)) {
           for (let i = 0; i < amt && h.carriedStack.length < h.maxCarry; i++) {
             h.carriedStack.push(k as CarryItemId);
@@ -1894,11 +2068,13 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
       const edgeAngle = state.raidApproachAngle;
       // Pre-roll the next wave's direction so the 10-second advance warning points accurately
       state.raidApproachAngle = Math.random() * Math.PI * 2;
+      const rxRad = state.hqLevel >= 5 ? 1140 : state.hqLevel >= 3 ? 960 : 760;
+      const ryRad = state.hqLevel >= 5 ? 880 : state.hqLevel >= 3 ? 740 : 580;
 
       for (let i = 0; i < count; i++) {
         const ang = edgeAngle + (i - count / 2) * 0.24;
-        const rx = clamp(stage.hqX + Math.cos(ang) * 760, 150, stage.worldWidth - 150);
-        const ry = clamp(stage.hqY + Math.sin(ang) * 580, 150, stage.worldHeight - 150);
+        const rx = clamp(stage.hqX + Math.cos(ang) * rxRad, 150, stage.worldWidth - 150);
+        const ry = clamp(stage.hqY + Math.sin(ang) * ryRad, 150, stage.worldHeight - 150);
         const arch: EnemyArchetype =
           state.hqLevel >= 5 && i === 0
             ? 'rival_boss'
@@ -2017,7 +2193,8 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
         let bestFac = intactFacs[0];
         let bestDist = Infinity;
         for (const cand of intactFacs) {
-          const cd = Math.hypot(cand.x - r.x, cand.y - r.y);
+          const candPos = getFacilityWorldPos(state, cand);
+          const cd = Math.hypot(candPos.x - r.x, candPos.y - r.y);
           if (cd < bestDist) {
             bestDist = cd;
             bestFac = cand;
@@ -2031,22 +2208,29 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
       }
     }
 
-    const tx = targetFac ? targetFac.x : stage.hqX;
-    const ty = targetFac ? targetFac.y : stage.hqY;
+    const targetPos = targetFac ? getFacilityWorldPos(state, targetFac) : null;
+    const tx = targetPos ? targetPos.x : stage.hqX;
+    const ty = targetPos ? targetPos.y : stage.hqY;
     const dx = tx - r.x;
     const dy = ty - r.y;
     const d = Math.hypot(dx, dy);
     if (d < 44) {
-      if (targetFac) {
+      if (targetFac && targetPos) {
         const fs = state.facilities[targetFac.id];
         fs.underAttackTimer = 4.5;
         if (r.attackCooldown <= 0) {
           r.attackCooldown = r.attackInterval;
-          const facDmg = Math.max(6, Math.round(r.attackDamage * 0.65));
+          const nearbyDefender = state.henchmen.some(
+            (h) =>
+              h.assignment.kind === 'defend' &&
+              Math.hypot(h.x - targetPos.x, h.y - targetPos.y) < 140
+          );
+          const rawFacDmg = Math.max(6, Math.round(r.attackDamage * 0.65));
+          const facDmg = nearbyDefender ? Math.max(4, Math.round(rawFacDmg * 0.75)) : rawFacDmg;
           fs.hp = Math.max(0, fs.hp - facDmg);
           fs.flashTimer = 0.65;
-          spawnParticles(state, targetFac.x, targetFac.y - 16, '#fb923c', 5, 'rect', 95);
-          spawnFloatingText(state, targetFac.x, targetFac.y - 42, `-${facDmg}`, '#f87171', 0.92);
+          spawnParticles(state, targetPos.x, targetPos.y - 16, '#fb923c', 5, 'rect', 95);
+          spawnFloatingText(state, targetPos.x, targetPos.y - 42, `-${facDmg}`, '#f87171', 0.92);
           cb?.onSfx?.('chop');
 
           if (fs.hp <= 0) {
@@ -2054,12 +2238,13 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
             fs.damaged = true;
             fs.repairPaid = {};
             state.screenShake = Math.max(state.screenShake, 6);
-            spawnParticles(state, targetFac.x, targetFac.y - 14, '#475569', 14, 'smoke', 120);
+            spawnParticles(state, targetPos.x, targetPos.y - 14, '#475569', 14, 'smoke', 120);
+            const evolvedName = getFacilityEvolvedShortName(targetFac, fs.eraTier);
             spawnFloatingText(
               state,
-              targetFac.x,
-              targetFac.y - 58,
-              `💥 ${targetFac.shortName} が壊された！修復しよう！`,
+              targetPos.x,
+              targetPos.y - 58,
+              `💥 ${evolvedName} が壊された！修復しよう！`,
               '#fca5a5',
               1.15
             );
@@ -2182,7 +2367,7 @@ function damageRaider(
         state,
         raider.x,
         raider.y - 46,
-        raider.isBoss ? `💥 ${enemyName} 撃破！ +💵${reward}` : `💥 撃退！ +💵${reward}`,
+        raider.isBoss ? `💥 ${enemyName} 撃破！ +${state.hqLevel <= 3 ? '🪙' : '💵'}${reward}` : `💥 撃退！ +${state.hqLevel <= 3 ? '🪙' : '💵'}${reward}`,
         '#4ade80',
         raider.isBoss ? 1.3 : 1.1
       );
@@ -2235,7 +2420,7 @@ function updatePickups(state: GameState, dt: number, cb?: SimCallbacks): void {
         state.inventory.cash += pk.amount;
         state.totalCashEarned += pk.amount;
         cb?.onSfx?.('cash');
-        spawnFloatingText(state, pk.x, pk.y - 20, `+💵${pk.amount}`, '#4ade80', 1.05);
+        spawnFloatingText(state, pk.x, pk.y - 20, `+${state.hqLevel <= 3 ? '🪙' : '💵'}${pk.amount}`, '#4ade80', 1.05);
       } else {
         addDirectToInventory(state.player.carriedStack, state.inventory, pk.type, pk.amount);
         cb?.onSfx?.('chop');

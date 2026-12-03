@@ -1,7 +1,9 @@
 import { getBossStageDef } from '../data/characters';
-import { getStage1HqDef, getZoneForDistance } from '../data/stages/stage1_snowlot';
+import { getFacilityTierStats } from '../data/facilityUpgrades';
+import { getStage1FacilityDef, getStage1HqDef, getZoneForDistance } from '../data/stages/stage1_snowlot';
 import { COLD_GEARS } from '../data/tools';
 import { computeDoctrineModifiers } from './empire';
+import { getFacilityWorldPos } from './facilityPos';
 import { getFeverMultipliers } from './fever';
 import { isTileWarm, TILE_SIZE, worldToTile, type HeatSource } from './grid';
 import { BONFIRE_HEAT_TILES, getBonfireHeatIntensity } from './primitive';
@@ -13,6 +15,14 @@ export const BASE_WARMTH_RECOVER_PER_SEC = 28;
 export const CAMPFIRE_WARMTH_RECOVER_BONUS = 24;
 export const BASE_HP_RECOVER_PER_SEC = 9;
 export const FROSTBITE_HP_DRAIN_PER_SEC = 9.5;
+
+function hasActiveOperator(state: Readonly<GameState>, facilityId: string): boolean {
+  const fs = state.facilities[facilityId as keyof GameState['facilities']];
+  if (!fs?.built || fs.damaged) return false;
+  return state.henchmen.some(
+    (h) => h.assignment.kind === 'operate' && h.assignment.facilityId === facilityId
+  );
+}
 
 export function getEffectiveWarmRadius(state: Readonly<GameState>): number {
   const hqDef = getStage1HqDef(state.hqLevel);
@@ -33,14 +43,25 @@ export function getEffectiveMaxHp(state: Readonly<GameState>): number {
   const boss = getBossStageDef(state.hqLevel);
   const tech = computeTechBonuses(state.unlockedTechIds);
   const doc = computeDoctrineModifiers(state.empire);
-  return Math.round((boss.baseMaxHp + tech.maxHpBonus) * doc.maxHpMult * tech.globalAllBonusMult);
+  const defendCount = state.henchmen.filter((h) => h.assignment.kind === 'defend').length;
+  const defendHpMult = 1 + Math.min(0.35, defendCount * 0.12);
+  return Math.round(
+    (boss.baseMaxHp + tech.maxHpBonus) * doc.maxHpMult * tech.globalAllBonusMult * defendHpMult
+  );
 }
 
 export function getTotalColdResistance(state: Readonly<GameState>): number {
   const tech = computeTechBonuses(state.unlockedTechIds);
   const doc = computeDoctrineModifiers(state.empire);
   const gearResist = COLD_GEARS[tech.coldGear].coldResist;
-  const tanneryBonus = state.facilities.tannery?.built ? 0.15 : 0;
+  let tanneryBonus = 0;
+  const tanneryFs = state.facilities.tannery;
+  if (tanneryFs?.built && !tanneryFs.damaged) {
+    const tanneryDef = getStage1FacilityDef('tannery');
+    tanneryBonus = tanneryDef
+      ? getFacilityTierStats(tanneryDef, tanneryFs.eraTier, hasActiveOperator(state, 'tannery')).coldResistBonus
+      : 0.15;
+  }
   return Math.min(MAX_COLD_RESIST, gearResist + tech.coldResistBonus + doc.coldResistBonus + tanneryBonus);
 }
 
@@ -92,12 +113,15 @@ export function updatePlayerSurvival(state: GameState, dt: number): SurvivalTick
     },
   ];
   for (const def of state.stage.facilities) {
-    if (!def.heatRadiusTiles || !state.facilities[def.id]?.built || state.facilities[def.id]?.damaged) continue;
-    const t = worldToTile(state.grid.origin, def.x, def.y);
+    const fs = state.facilities[def.id];
+    if (!def.heatRadiusTiles || !fs?.built || fs.damaged) continue;
+    const pos = getFacilityWorldPos(state, def);
+    const t = worldToTile(state.grid.origin, pos.x, pos.y);
+    const stats = getFacilityTierStats(def, fs.eraTier, hasActiveOperator(state, def.id));
     heatSources.push({
       tx: t.tx,
       ty: t.ty,
-      radiusTiles: def.heatRadiusTiles,
+      radiusTiles: stats.heatRadiusTiles,
       intensity: Math.max(0.5, intensity),
     });
   }

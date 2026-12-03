@@ -1,4 +1,5 @@
 import { DOCTRINES } from '../data/doctrines';
+import { getFacilityWorldPos } from '../sim/facilityPos';
 import {
   isTileUnlocked,
   TILE_SIZE,
@@ -953,7 +954,8 @@ export class GroundCache {
     ctx.save();
     for (const def of state.stage.facilities) {
       if (!state.facilities[def.id].built) continue;
-      const facTile = worldToTile(origin, def.padX, def.padY);
+      const pos = getFacilityWorldPos(state, def);
+      const facTile = worldToTile(origin, pos.padX, pos.padY);
       const facCenter = tileToWorldCenter(origin, facTile.tx, facTile.ty);
       const elbowX = facCenter.x;
       const elbowY = hqCenter.y;

@@ -126,7 +126,7 @@ describe('Fortress Progressive Automation & Loop Resilience', () => {
     expect(state.inventory.wood).toBeGreaterThanOrEqual(32);
   });
 
-  it('Crew explicitly assigned to build_facility constructs that facility and returns to auto role', () => {
+  it('Crew explicitly assigned to build_facility constructs that facility and returns to gather role', () => {
     const state = createInitialState();
     state.primitive.tutorialStep = 3;
     state.primitive.bonfireFuel = 95;
@@ -144,11 +144,12 @@ describe('Fortress Progressive Automation & Loop Resilience', () => {
 
     for (let i = 0; i < 240; i++) {
       updateSimulation(state, { x: 0, y: 0 }, 1 / 60);
+      if (state.facilities.straw_tent_1.built) break;
     }
 
     expect(state.facilities.straw_tent_1.built).toBe(true);
     expect(state.inventory.wood).toBe(22);
-    expect(state.henchmen[0].assignment.kind).toBe('auto');
+    expect(state.henchmen[0].assignment.kind).toBe('gather');
   });
 
   it('Allows unlimited direct-to-inventory resource gathering beyond old 14-item cap without bonfire drop-off', () => {
@@ -187,15 +188,29 @@ describe('Fortress Progressive Automation & Loop Resilience', () => {
     expect(state.facilities.scrap_recycler.pendingScrap).toBe(0);
   });
 
-  it('Era 6 Crown Monument pad completion triggers onVictory instead of incrementing past Era 6', () => {
+  it('Era 6 Crown Monument pad completion triggers onVictory once Era 6 milestones are met instead of incrementing past Era 6', async () => {
+    const { isHqUpgradeReadyToShow } = await import('./state');
+    const { getTechsByEra } = await import('../data/techTree');
     const state = createInitialState();
     state.hqLevel = 6;
     state.inventory.cash = 999999;
-    state.inventory.wood = 9999;
-    state.inventory.scrap = 9999;
-    state.inventory.ice = 9999;
+    state.inventory.wood = 99999;
+    state.inventory.stone = 99999;
+    state.inventory.scrap = 99999;
+    state.inventory.ice = 99999;
     state.player.x = state.stage.hqPadX;
     state.player.y = state.stage.hqPadY;
+
+    // Blocked until Era 6 progression milestones (sectors, upgraded facilities, Era 6 techs) are met
+    expect(isHqUpgradeReadyToShow(state)).toBe(false);
+
+    state.grid.unlockedSectorIds = state.grid.sectors.slice(0, 38).map((s) => s.id);
+    for (const f of state.stage.facilities.slice(0, 15)) {
+      state.facilities[f.id].built = true;
+      state.facilities[f.id].eraTier = 6;
+    }
+    state.unlockedTechIds = getTechsByEra(6).map((t) => t.id);
+    expect(isHqUpgradeReadyToShow(state)).toBe(true);
 
     let victoryCalls = 0;
     for (let i = 0; i < 600; i++) {
@@ -212,60 +227,85 @@ describe('Fortress Progressive Automation & Loop Resilience', () => {
     expect(victoryCalls).toBe(1);
   });
 
-  it('Enforces 5 crew per Era cap, allows recruiting in Era 2 up to 10, and persists assignments across save/load', async () => {
+  it('Enforces 4 crew per Era cap, persists strategic assignments & legacy saves safely', async () => {
+    const { getEffectiveMaxHp } = await import('./survival');
     const {
       getMaxCrewForEra,
       hydrateStateFromSave,
+      parseCrewAssignment,
       recruitCrewMember,
       serializeStateToSave,
       setCrewAssignment,
     } = await import('./state');
 
     const state = createInitialState();
-    expect(getMaxCrewForEra(1)).toBe(5);
-    expect(getMaxCrewForEra(2)).toBe(10);
-    expect(getMaxCrewForEra(6)).toBe(30);
+    expect(getMaxCrewForEra(1)).toBe(4);
+    expect(getMaxCrewForEra(2)).toBe(8);
+    expect(getMaxCrewForEra(6)).toBe(24);
 
-    // Era 1: rescue all 5 survivors, recruiting is locked until Era 2
+    // Era 1: rescue all 4 survivors, recruiting is locked until Era 2
     for (const surv of state.primitive.survivors) {
       surv.rescued = true;
       spawnRescuedSurvivorWorker(state, surv);
     }
-    expect(state.henchmen.length).toBe(5);
+    expect(state.henchmen.length).toBe(4);
     expect(recruitCrewMember(state)).toBeNull();
 
-    // Advance to Era 2 -> cap becomes 10, recruit 5 more, 6th recruit refused
+    // Advance to Era 2 -> cap becomes 8, recruit 4 more, 5th recruit refused
     state.hqLevel = 2;
     state.inventory.wood = 9999;
     state.inventory.cash = 999999;
-    for (let i = 0; i < 5; i++) {
+    state.facilities.lemonade_stand.built = true;
+    for (let i = 0; i < 4; i++) {
       expect(recruitCrewMember(state)).not.toBeNull();
     }
-    expect(state.henchmen.length).toBe(10);
-    expect(state.recruitedCrewCount).toBe(5);
+    expect(state.henchmen.length).toBe(8);
+    expect(state.recruitedCrewCount).toBe(4);
     expect(recruitCrewMember(state)).toBeNull();
 
-    // Assign roles and verify save/load round-trip
+    // Assign all 5 kinds of strategic roles and verify maxHp boost & save/load round-trip
+    const baseHpBeforeDefend = getEffectiveMaxHp(state);
     expect(setCrewAssignment(state, state.henchmen[0].id, { kind: 'develop_hq' })).toBe(true);
+    expect(setCrewAssignment(state, state.henchmen[1].id, { kind: 'defend' })).toBe(true);
+    expect(getEffectiveMaxHp(state)).toBeGreaterThan(baseHpBeforeDefend);
     expect(
-      setCrewAssignment(state, state.henchmen[5].id, {
+      setCrewAssignment(state, state.henchmen[2].id, { kind: 'operate', facilityId: 'lemonade_stand' })
+    ).toBe(true);
+    expect(
+      setCrewAssignment(state, state.henchmen[4].id, {
         kind: 'build_facility',
-        facilityId: 'lemonade_stand',
+        facilityId: 'wood_shed',
       })
     ).toBe(true);
 
     const saved = serializeStateToSave(state);
     const reloaded = hydrateStateFromSave(saved);
 
-    expect(reloaded.henchmen.length).toBe(10);
-    expect(reloaded.recruitedCrewCount).toBe(5);
+    expect(reloaded.henchmen.length).toBe(8);
+    expect(reloaded.recruitedCrewCount).toBe(4);
     expect(reloaded.henchmen.find((h) => h.id === state.henchmen[0].id)?.assignment).toEqual({
       kind: 'develop_hq',
     });
-    expect(reloaded.henchmen.find((h) => h.id === state.henchmen[5].id)?.assignment).toEqual({
-      kind: 'build_facility',
+    expect(reloaded.henchmen.find((h) => h.id === state.henchmen[1].id)?.assignment).toEqual({
+      kind: 'defend',
+    });
+    expect(reloaded.henchmen.find((h) => h.id === state.henchmen[2].id)?.assignment).toEqual({
+      kind: 'operate',
       facilityId: 'lemonade_stand',
     });
+    expect(reloaded.henchmen.find((h) => h.id === state.henchmen[4].id)?.assignment).toEqual({
+      kind: 'build_facility',
+      facilityId: 'wood_shed',
+    });
+
+    // Legacy 'auto' -> 'gather', 'guard' -> 'defend' migration
+    expect(parseCrewAssignment('auto')).toEqual({ kind: 'gather' });
+    expect(parseCrewAssignment('guard')).toEqual({ kind: 'defend' });
+
+    // Legacy over-cap save (e.g. 5 recruited in Era 2 on top of 4 rescued = 9 > cap 8) stays intact
+    saved.recruitedCrewCount = 5;
+    const overCapReloaded = hydrateStateFromSave(saved);
+    expect(overCapReloaded.henchmen.length).toBe(9);
   });
 
   it('Base raiders damage built facilities, which survive intact and auto-repair if raiders are repelled', async () => {

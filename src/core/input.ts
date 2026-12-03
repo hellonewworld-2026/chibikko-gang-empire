@@ -3,7 +3,10 @@ export const JOYSTICK_DEADZONE = 4;
 export const JOYSTICK_KNOB_MAX_RADIUS = 38;
 
 const INTERACTIVE_UI_SELECTOR =
-  'button, a, input, select, textarea, label, [role="button"], .modal-backdrop, .modal-card, .title-overlay, .hud-top, .hud-bottom, [data-ui-interactive]';
+  'button, a, input, select, textarea, label, [role="button"], .modal-backdrop, .modal-card, .inspect-card, .title-overlay, .hud-top, .hud-bottom, [data-ui-interactive]';
+
+const TAP_MAX_DRAG_PX = 10;
+const TAP_MAX_DURATION_MS = 260;
 
 const PREVENT_DEFAULT_CODES: ReadonlySet<string> = new Set([
   'ArrowUp',
@@ -36,6 +39,7 @@ export interface InputControllerOptions {
   readonly knobMaxRadius?: number;
   readonly shouldIgnorePointer?: (event: PointerEvent) => boolean;
   readonly onPointerEngage?: () => void;
+  readonly onCanvasTap?: (clientX: number, clientY: number) => void;
   readonly onKeyDown?: (code: string) => void;
 }
 
@@ -89,6 +93,7 @@ export class InputController {
   private readonly knobMaxRadius: number;
   private readonly shouldIgnorePointer: ((event: PointerEvent) => boolean) | undefined;
   private readonly onPointerEngage: (() => void) | undefined;
+  private readonly onCanvasTap: ((clientX: number, clientY: number) => void) | undefined;
   private readonly onKeyDownCallback: ((code: string) => void) | undefined;
 
   private readonly keys = new Set<string>();
@@ -96,6 +101,8 @@ export class InputController {
   private disposed = false;
 
   private pointerId: number | null = null;
+  private pointerDownTime = 0;
+  private pointerMaxDrag = 0;
   private joyActive = false;
   private joyOriginX = 0;
   private joyOriginY = 0;
@@ -111,6 +118,7 @@ export class InputController {
     this.knobMaxRadius = options.knobMaxRadius ?? JOYSTICK_KNOB_MAX_RADIUS;
     this.shouldIgnorePointer = options.shouldIgnorePointer;
     this.onPointerEngage = options.onPointerEngage;
+    this.onCanvasTap = options.onCanvasTap;
     this.onKeyDownCallback = options.onKeyDown;
 
     this.attach();
@@ -261,6 +269,8 @@ export class InputController {
     if (this.pointerId !== null) return;
 
     this.pointerId = event.pointerId;
+    this.pointerDownTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.pointerMaxDrag = 0;
     try {
       this.target.setPointerCapture(event.pointerId);
     } catch {
@@ -280,6 +290,10 @@ export class InputController {
     if (!this.joyActive || event.pointerId !== this.pointerId) return;
     this.joyCurrX = event.clientX;
     this.joyCurrY = event.clientY;
+    const dragDist = Math.hypot(this.joyCurrX - this.joyOriginX, this.joyCurrY - this.joyOriginY);
+    if (dragDist > this.pointerMaxDrag) {
+      this.pointerMaxDrag = dragDist;
+    }
     const vec = computeJoystickVector(
       this.joyOriginX,
       this.joyOriginY,
@@ -293,8 +307,22 @@ export class InputController {
   };
 
   private readonly handlePointerEnd = (event: PointerEvent): void => {
-    if (event.pointerId === this.pointerId) {
-      this.releaseJoystick();
+    if (event.pointerId !== this.pointerId) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const duration = now - this.pointerDownTime;
+    const endDrag = Math.hypot(event.clientX - this.joyOriginX, event.clientY - this.joyOriginY);
+    const maxDrag = Math.max(this.pointerMaxDrag, endDrag);
+    const isShortTap =
+      event.type === 'pointerup' &&
+      maxDrag <= TAP_MAX_DRAG_PX &&
+      duration <= TAP_MAX_DURATION_MS;
+    const tapX = event.clientX;
+    const tapY = event.clientY;
+
+    this.releaseJoystick();
+
+    if (isShortTap && this.enabled && !this.shouldIgnorePointer?.(event)) {
+      this.onCanvasTap?.(tapX, tapY);
     }
   };
 }

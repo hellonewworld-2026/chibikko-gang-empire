@@ -733,7 +733,7 @@ body {
   color: #0f172a;
   font-size: 12px;
   font-weight: 800;
-  max-width: 240px;
+  max-width: 285px;
   cursor: pointer;
 }
 
@@ -1972,6 +1972,248 @@ button.pill:active {
   .speed-pill {
     font-size: 10.5px;
     padding: 6px 2px;
+  }
+}
+
+/* =====================================================================
+ * Facility Inspect Card (Tap Built Facility for Era Upgrade & Staffing)
+ * ===================================================================== */
+.inspect-card {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: max(76px, calc(env(safe-area-inset-bottom) + 70px));
+  width: min(94vw, 396px);
+  max-height: 54dvh;
+  overflow-y: auto;
+  z-index: 20;
+  background: rgba(255, 251, 235, 0.98);
+  border: 2.5px solid #92400e;
+  border-radius: 18px;
+  padding: 12px 14px;
+  box-shadow: 0 7px 0 #78350f, 0 14px 32px rgba(15, 23, 42, 0.45);
+  color: #451a03;
+}
+
+.inspect-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.inspect-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.inspect-tier-badge {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #0f172a;
+  border: 1.5px solid #f59e0b;
+  color: #fde68a;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+
+.inspect-tier-badge.tier-max {
+  background: linear-gradient(135deg, #422006, #92400e);
+  border-color: #fde047;
+  color: #fef08a;
+}
+
+.inspect-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 900;
+  color: #451a03;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inspect-close-btn {
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
+  border-radius: 8px;
+}
+
+.inspect-perf {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #78350f;
+  margin-bottom: 8px;
+  line-height: 1.4;
+}
+
+.inspect-upgrade-box {
+  background: #ffffff;
+  border: 1.5px solid #ead2a8;
+  border-radius: 12px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inspect-next-line {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #1e293b;
+  line-height: 1.35;
+}
+
+.inspect-cost-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.inspect-cost-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.inspect-cost-pill.cost-ok {
+  background: #dcfce7;
+  border: 1px solid #16a34a;
+  color: #14532d;
+}
+
+.inspect-cost-pill.cost-short {
+  background: #fee2e2;
+  border: 1px solid #ef4444;
+  color: #7f1d1d;
+}
+
+.inspect-upgrade-btn {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 12.5px;
+}
+
+.inspect-staff-box {
+  background: #ecfdf5;
+  border: 1.5px solid #6ee7b7;
+  border-radius: 12px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inspect-staff-info {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #064e3b;
+  line-height: 1.35;
+}
+
+.inspect-staff-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.inspect-staff-btn {
+  padding: 6px 10px;
+  font-size: 11.5px;
+  border-radius: 10px;
+}
+
+.inspect-staff-select {
+  flex: 1 1 130px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 11.5px;
+  padding: 6px 8px;
+}
+
+/* =====================================================================
+ * Crew Role Summary Strip & Responsive Rows
+ * ===================================================================== */
+.crew-role-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.crew-summary-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 7px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+}
+
+.crew-summary-chip .chip-top {
+  font-size: 11px;
+  font-weight: 900;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.crew-summary-chip .chip-sub {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #475569;
+  line-height: 1.25;
+}
+
+.crew-summary-chip.chip-gather {
+  background: #f0f9ff;
+  border-color: #38bdf8;
+}
+
+.crew-summary-chip.chip-defend {
+  background: #fef2f2;
+  border-color: #f87171;
+}
+
+.crew-summary-chip.chip-operate {
+  background: #ecfdf5;
+  border-color: #34d399;
+}
+
+.crew-summary-chip.chip-build {
+  background: #fefce8;
+  border-color: #facc15;
+}
+
+@media (max-width: 600px) {
+  .crew-role-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .crew-recruit-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .crew-member-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .crew-member-row .crew-role-select {
+    max-width: 100%;
+    width: 100%;
+  }
+  .inspect-card {
+    bottom: max(68px, calc(env(safe-area-inset-bottom) + 62px));
+    padding: 10px 12px;
   }
 }
 

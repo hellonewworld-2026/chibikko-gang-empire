@@ -121,6 +121,7 @@ export interface SavedEmpireState {
 
 export interface SavedFacilityState {
   built: boolean;
+  eraTier?: EraLevel;
   damaged?: boolean;
   paid: Partial<Record<ItemId, number>>;
   pendingCash: number;
@@ -362,6 +363,9 @@ export function sanitizeSaveV2(raw: unknown): SaveSchemaV2 {
         pendingCash: sanitizeNonNegFloat(rawFacility['pendingCash'], 0),
         pendingWood: sanitizeNonNegFloat(rawFacility['pendingWood'], 0),
       };
+      if (rawFacility['eraTier'] !== undefined) {
+        facEntry.eraTier = sanitizeClampedInt(rawFacility['eraTier'], 1, 6, 1) as EraLevel;
+      }
       if (rawFacility['damaged'] === true && facEntry.built) {
         facEntry.damaged = true;
       }
@@ -423,10 +427,19 @@ export function sanitizeSaveV2(raw: unknown): SaveSchemaV2 {
   if (isRecord(raw['crewAssignments'])) {
     for (const [crewId, rawVal] of Object.entries(raw['crewAssignments'])) {
       if (typeof crewId !== 'string' || crewId.length === 0 || typeof rawVal !== 'string') continue;
-      if (rawVal === 'auto' || rawVal === 'guard' || rawVal === 'develop_hq') {
-        crewAssignments[crewId] = rawVal;
+      if (rawVal === 'auto' || rawVal === 'gather') {
+        crewAssignments[crewId] = 'gather';
+      } else if (rawVal === 'guard' || rawVal === 'defend') {
+        crewAssignments[crewId] = 'defend';
+      } else if (rawVal === 'develop_hq') {
+        crewAssignments[crewId] = 'develop_hq';
       } else if (rawVal.startsWith('build:')) {
         const fid = rawVal.slice('build:'.length);
+        if (FACILITY_ID_SET.has(fid)) {
+          crewAssignments[crewId] = rawVal;
+        }
+      } else if (rawVal.startsWith('operate:')) {
+        const fid = rawVal.slice('operate:'.length);
         if (FACILITY_ID_SET.has(fid)) {
           crewAssignments[crewId] = rawVal;
         }

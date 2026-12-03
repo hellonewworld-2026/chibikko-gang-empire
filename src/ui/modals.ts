@@ -8,6 +8,7 @@ import {
 } from '../core/settings';
 import { getAllyDisplayTitle } from '../data/characters';
 import { DOCTRINE_LIST, type DoctrinePerkTier, type EmpirePath } from '../data/doctrines';
+import { getFacilityEvolvedShortName } from '../data/facilityUpgrades';
 import { getItemDef, type ItemId } from '../data/items';
 import type { EraLevel } from '../data/stages/types';
 import { TECH_TREE } from '../data/techTree';
@@ -18,6 +19,7 @@ import { getTotalItemCount } from '../sim/stack';
 import {
   canRecruitCrew,
   checkBossUpgradeEligibility,
+  getFacilityOperator,
   getMaxCrewForEra,
   isFacilityUnlockedNow,
   parseCrewAssignment,
@@ -39,6 +41,7 @@ export interface ModalCallbacks {
   onSave: () => void;
   onSyncHud: () => void;
   onResetRun: () => void;
+  onModalOpen?: () => void;
 }
 
 export class ModalController {
@@ -49,6 +52,7 @@ export class ModalController {
   private readonly elCrewCapInfo = document.getElementById('crew-cap-info')!;
   private readonly elCrewRecruitDesc = document.getElementById('crew-recruit-desc')!;
   private readonly btnRecruitCrew = document.getElementById('btn-recruit-crew') as HTMLButtonElement;
+  private readonly elCrewRoleSummary = document.getElementById('crew-role-summary')!;
   private readonly elCrewList = document.getElementById('crew-list')!;
 
   private readonly elUpgradeModal = document.getElementById('upgrade-modal')!;
@@ -109,12 +113,14 @@ export class ModalController {
 
   public openCrewModal(): void {
     sound.unlock();
+    this.cb.onModalOpen?.();
     this.renderCrewModal();
     this.elCrewModal.classList.remove('hidden');
   }
 
   public openUpgradeModal(tab: 'upgrades' | 'tech' = 'upgrades'): void {
     sound.unlock();
+    this.cb.onModalOpen?.();
     this.activeTab = tab;
     this.refreshUpgradeModal();
     this.elUpgradeModal.classList.remove('hidden');
@@ -122,16 +128,19 @@ export class ModalController {
 
   public openSettingsModal(): void {
     sound.unlock();
+    this.cb.onModalOpen?.();
     this.syncSettingsControls();
     this.elSettingsModal.classList.remove('hidden');
   }
 
   public openHelpModal(): void {
     sound.unlock();
+    this.cb.onModalOpen?.();
     this.elHelpModal.classList.remove('hidden');
   }
 
   public openResetModal(): void {
+    this.cb.onModalOpen?.();
     this.elResetModal.classList.remove('hidden');
   }
 
@@ -274,8 +283,9 @@ export class ModalController {
   private renderCrewModal(): void {
     const state = this.cb.getState();
     const cap = getMaxCrewForEra(state.hqLevel);
-    this.elCrewCapInfo.textContent = `現在 Era ${state.hqLevel}：部下 ${state.henchmen.length} / ${cap}人（各時代5人まで増加・資源消費は主人公のみ）`;
+    this.elCrewCapInfo.textContent = `現在 Era ${state.hqLevel}：部下 ${state.henchmen.length} / ${cap}人（各時代4人まで増加）`;
 
+    const currencyIcon = state.hqLevel <= 3 ? '🪙' : '💵';
     const rec = canRecruitCrew(state);
     const costHtml = Object.entries(rec.cost)
       .filter(([, req]) => typeof req === 'number' && req > 0)
@@ -283,18 +293,19 @@ export class ModalController {
         const itemId = k as ItemId;
         const have = getTotalItemCount(state.inventory, state.player.carriedStack, itemId);
         const ok = have >= (req as number);
-        return `<span style="color:${ok ? '#bbf7d0' : '#fecaca'}">${getItemDef(itemId).icon}${Math.min(have, req as number)}/${req}</span>`;
+        const icon = itemId === 'cash' ? currencyIcon : getItemDef(itemId).icon;
+        return `<span style="color:${ok ? '#bbf7d0' : '#fecaca'}">${icon}${Math.min(have, req as number)}/${req}</span>`;
       })
       .join(' ');
 
     if (state.hqLevel === 1) {
       this.elCrewRecruitDesc.textContent =
-        rec.reason ?? 'Era 1（原始）の仲間は雪原の氷から最大5人まで救出できます。Era 2で追加雇用が解禁！';
+        rec.reason ?? 'Era 1（原始）の仲間は雪原の氷から最大4人まで救出できます。Era 2で追加雇用が解禁！';
       this.btnRecruitCrew.disabled = true;
       this.btnRecruitCrew.textContent = '🔒 Era 2解禁';
     } else if (rec.current >= rec.cap) {
       this.elCrewRecruitDesc.textContent =
-        rec.reason ?? `Era ${state.hqLevel} の部下上限（${cap}人）に到達！次の時代で+5人解放されます。`;
+        rec.reason ?? `Era ${state.hqLevel} の部下上限（${cap}人）に到達！次の時代で+4人解放されます。`;
       this.btnRecruitCrew.disabled = true;
       this.btnRecruitCrew.textContent = '上限到達';
     } else {
@@ -303,6 +314,37 @@ export class ModalController {
       this.btnRecruitCrew.innerHTML = `＋ 雇う ${costHtml}`;
     }
 
+    // Strategic role summary chips
+    let gatherCnt = 0;
+    let defendCnt = 0;
+    let operateCnt = 0;
+    let buildCnt = 0;
+    for (const h of state.henchmen) {
+      if (h.assignment.kind === 'defend') defendCnt += 1;
+      else if (h.assignment.kind === 'operate') operateCnt += 1;
+      else if (h.assignment.kind === 'build_facility' || h.assignment.kind === 'develop_hq') buildCnt += 1;
+      else gatherCnt += 1;
+    }
+    this.elCrewRoleSummary.innerHTML = `
+      <div class="crew-summary-chip chip-gather">
+        <span class="chip-top">⛏️ 資源回収 <strong>×${gatherCnt}</strong></span>
+        <span class="chip-sub">採集速度+35% / 獲得+25%</span>
+      </div>
+      <div class="crew-summary-chip chip-defend">
+        <span class="chip-top">⚔️ 戦闘防衛 <strong>×${defendCnt}</strong></span>
+        <span class="chip-sub">攻撃+45% / 防衛HP+35%</span>
+      </div>
+      <div class="crew-summary-chip chip-operate">
+        <span class="chip-top">🏪 施設運営 <strong>×${operateCnt}</strong></span>
+        <span class="chip-sub">施設+45%自動 / 塔+35%</span>
+      </div>
+      <div class="crew-summary-chip chip-build">
+        <span class="chip-top">🔨 建設・開発 <strong>×${buildCnt}</strong></span>
+        <span class="chip-sub">指定建築・HQ進行</span>
+      </div>
+    `;
+
+    const builtFacilities = state.stage.facilities.filter((f) => state.facilities[f.id].built);
     const buildableFacilities = state.stage.facilities.filter(
       (f) => !state.facilities[f.id].built && isFacilityUnlockedNow(state, f)
     );
@@ -326,12 +368,14 @@ export class ModalController {
 
     const stateLabelMap: Record<string, string> = {
       idle: '待機中',
-      harvesting: '⛏️ 資源採取中',
-      returning: '📦 資源回収中',
-      collecting: '📦 施設から回収中',
-      fighting: '⚔️ 敵を撃退中',
-      stoking: '🔥 本部・焚き火開発中',
-      building: '🔨 指定施設を建設中',
+      harvest: '⛏️ 資源採取中',
+      return_wood: '🪵 資源運搬中',
+      collect_hut: '📦 施設から回収中',
+      collect_cash: '🪙 収益回収中',
+      operate_facility: '🏪 施設を専任運営中',
+      chase_raider: '⚔️ 敵・野生動物を迎撃中',
+      stoke_fire: '🔥 本部・焚き火開発中',
+      build_assist: '🔨 指定施設を建設中',
     };
 
     for (const h of state.henchmen) {
@@ -340,10 +384,21 @@ export class ModalController {
       const currentValue = serializeCrewAssignment(h.assignment);
 
       const options: Array<{ value: string; label: string }> = [
-        { value: 'auto', label: '⛏️ 資源獲得＆敵撃退（標準）' },
-        { value: 'guard', label: '🛡️ 砦防衛専念（敵撃退）' },
+        { value: 'gather', label: '⛏️ 資源回収（速度+35%・獲得+25%）' },
+        { value: 'defend', label: '⚔️ 戦闘・砦防衛（攻撃+45%・防衛強化）' },
         { value: 'develop_hq', label: '🏗️ 本部・時代開発担当' },
       ];
+
+      for (const f of builtFacilities) {
+        const fs = state.facilities[f.id];
+        const shortName = getFacilityEvolvedShortName(f, fs.eraTier);
+        const curOp = getFacilityOperator(state, f.id);
+        const opSuffix = curOp && curOp.id !== h.id ? ` (担当:${curOp.name})` : '';
+        options.push({
+          value: `operate:${f.id}`,
+          label: `🏪 施設運営：${shortName}${opSuffix}`,
+        });
+      }
 
       for (const f of buildableFacilities) {
         options.push({
@@ -367,14 +422,16 @@ export class ModalController {
       }
 
       const row = document.createElement('div');
-      row.className = 'upgrade-row';
+      row.className = 'upgrade-row crew-member-row';
       const badgeIcon =
-        h.assignment.kind === 'build_facility'
+        h.assignment.kind === 'operate'
+          ? '🏪'
+          : h.assignment.kind === 'defend'
+          ? '⚔️'
+          : h.assignment.kind === 'build_facility'
           ? '🔨'
           : h.assignment.kind === 'develop_hq'
           ? '🏗️'
-          : h.assignment.kind === 'guard'
-          ? '🛡️'
           : '⛏️';
       row.innerHTML = `
         <div class="upgrade-info">

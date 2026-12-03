@@ -21,7 +21,7 @@ import {
   saveSettings,
 } from './core/settings';
 import { getStage1HqDef } from './data/stages/stage1_snowlot';
-import { GameRenderer } from './render/renderer';
+import { GameRenderer, screenToWorld } from './render/renderer';
 import { getRescuedPopulation } from './sim/primitive';
 import { getTotalItemCount } from './sim/stack';
 import {
@@ -32,6 +32,7 @@ import {
 import type { GameState, SimCallbacks } from './sim/types';
 import { updateSimulation } from './sim/world';
 import { queryHudElements, syncHud } from './ui/hud';
+import { FacilityInspectCard, pickBuiltFacilityAtWorld } from './ui/inspectCard';
 import { ModalController } from './ui/modals';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -206,6 +207,7 @@ function resetGameRun(): void {
   hasSave = false;
   state = createInitialState();
   state.resourceSpeedMult = getResourceSpeedMultiplier(settings.resourceSpeed);
+  inspectCard.close();
   modals.closeAll();
   syncHud(hud, state, settings);
   syncTitleMenu();
@@ -220,6 +222,7 @@ function returnToTitle(): void {
   }
   started = false;
   starting = false;
+  inspectCard.close();
   modals.closeAll();
   elBgmToast.classList.add('hidden');
   elTitleOverlay.classList.remove('hidden');
@@ -242,6 +245,7 @@ const modals = new ModalController({
   onSave: persistState,
   onSyncHud: () => syncHud(hud, state, settings),
   onResetRun: resetGameRun,
+  onModalOpen: () => inspectCard.close(),
 });
 
 bgm.setOnTrackChange((_track, titleJa) => {
@@ -253,9 +257,23 @@ bgm.setOnTrackChange((_track, titleJa) => {
 const simCallbacks: SimCallbacks = {
   onSfx: (id, comboStep) => sound.playById(id, comboStep),
   onSave: () => persistState(),
-  onVictory: () => modals.showVictoryModal(),
-  onDoctrinePrompt: (tier) => modals.openDoctrineModal(tier),
+  onVictory: () => {
+    inspectCard.close();
+    modals.showVictoryModal();
+  },
+  onDoctrinePrompt: (tier) => {
+    inspectCard.close();
+    modals.openDoctrineModal(tier);
+  },
 };
+
+const inspectCard = new FacilityInspectCard({
+  getState: () => state,
+  simCallbacks,
+  onSave: persistState,
+  onSyncHud: () => syncHud(hud, state, settings),
+  onPlayTap: () => sound.playCash(),
+});
 
 let viewWidth = window.innerWidth;
 let viewHeight = window.innerHeight;
@@ -419,10 +437,31 @@ const input = new InputController({
   target: canvas,
   shouldIgnorePointer: () => !started || modals.isAnyModalOpen(),
   onPointerEngage: () => unlockAndStartAudio(),
+  onCanvasTap: (clientX, clientY) => {
+    if (!started || modals.isAnyModalOpen()) return;
+    const rect = canvas.getBoundingClientRect();
+    const { x: wx, y: wy } = screenToWorld(clientX, clientY, rect, viewWidth, viewHeight, state);
+    const tappedFacilityId = pickBuiltFacilityAtWorld(state, wx, wy);
+    if (tappedFacilityId) {
+      if (inspectCard.getSelectedFacilityId() === tappedFacilityId) {
+        inspectCard.close();
+      } else {
+        inspectCard.open(tappedFacilityId);
+      }
+    } else if (inspectCard.isOpen()) {
+      inspectCard.close();
+    }
+  },
   onKeyDown: (code) => {
-    if (code === 'Escape' && modals.isAnyModalOpen()) {
-      modals.closeAll();
-      return;
+    if (code === 'Escape') {
+      if (modals.isAnyModalOpen()) {
+        modals.closeAll();
+        return;
+      }
+      if (inspectCard.isOpen()) {
+        inspectCard.close();
+        return;
+      }
     }
     if (!started && !modals.isAnyModalOpen() && (code === 'Enter' || code === 'Space')) {
       void enterGame();
@@ -453,6 +492,7 @@ const loop = createGameLoop({
       hudAccum = 0;
       syncHud(hud, state, settings);
       modals.refreshIfVisible();
+      inspectCard.refresh();
 
       const desiredTrack = resolveBgmTrack(started, state, modals.isVictoryModalOpen());
       if (bgm.getCurrentTrack() !== desiredTrack) {
@@ -474,7 +514,17 @@ const loop = createGameLoop({
     if (canvas.width !== targetW || canvas.height !== targetH) {
       resizeCanvas();
     }
-    renderer.render(ctx, viewWidth, viewHeight, state, input.getJoystickVisual(), assets, settings, currentDpr);
+    renderer.render(
+      ctx,
+      viewWidth,
+      viewHeight,
+      state,
+      input.getJoystickVisual(),
+      assets,
+      settings,
+      currentDpr,
+      inspectCard.getSelectedFacilityId()
+    );
   },
 });
 
