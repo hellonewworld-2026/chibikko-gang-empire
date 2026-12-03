@@ -280,9 +280,21 @@ function resizeCanvas(): void {
 
 window.addEventListener('resize', resizeCanvas);
 window.visualViewport?.addEventListener('resize', resizeCanvas);
+const recoverRenderSurface = (): void => {
+  renderer.resetCaches();
+  state.groundCacheDirty = true;
+  resizeCanvas();
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    recoverRenderSurface();
+  }
+});
+window.addEventListener('pageshow', recoverRenderSurface);
+canvas.addEventListener('contextrestored', recoverRenderSurface);
 onFullscreenChange((active) => {
   syncFullscreenButtons(active);
-  resizeCanvas();
+  recoverRenderSurface();
 });
 resizeCanvas();
 

@@ -15,6 +15,11 @@ export class DayNightLightMap {
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
 
+  public invalidate(): void {
+    this.canvas = null;
+    this.ctx = null;
+  }
+
   public render(
     ctx: CanvasRenderingContext2D,
     viewWidth: number,
@@ -31,6 +36,14 @@ export class DayNightLightMap {
     const lw = Math.max(64, Math.ceil(viewWidth * scale));
     const lh = Math.max(64, Math.ceil(viewHeight * scale));
 
+    if (
+      this.ctx &&
+      typeof this.ctx.isContextLost === 'function' &&
+      this.ctx.isContextLost()
+    ) {
+      this.canvas = null;
+      this.ctx = null;
+    }
     if (!this.canvas && typeof document !== 'undefined') {
       this.canvas = document.createElement('canvas');
       this.ctx = this.canvas.getContext('2d');
