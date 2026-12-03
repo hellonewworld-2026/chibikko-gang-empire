@@ -301,12 +301,14 @@ function resolveEraAllySpriteId(
   baseSpriteId: string,
   hqLevel: number
 ): string {
-  if (hqLevel >= 2) {
-    const era2Id =
-      baseSpriteId === 'ally_tama' || baseSpriteId === 'ally_kuro'
-        ? 'ally_tama_era2'
-        : 'ally_pochi_era2';
-    if (assets.getSprite(era2Id)) return era2Id;
+  const family =
+    baseSpriteId === 'ally_tama' || baseSpriteId === 'ally_kuro'
+      ? 'ally_tama'
+      : 'ally_pochi';
+  const maxEra = Math.min(6, Math.max(1, Math.floor(hqLevel)));
+  for (let era = maxEra; era >= 2; era--) {
+    const candidate = `${family}_era${era}`;
+    if (assets.getSprite(candidate)) return candidate;
   }
   return baseSpriteId;
 }
@@ -316,12 +318,14 @@ function resolveEraEnemySpriteId(
   baseSpriteId: string,
   hqLevel: number
 ): string {
-  if (hqLevel >= 2) {
-    const era2Id =
-      baseSpriteId === 'enemy_elite_thug' || baseSpriteId === 'enemy_rival_boss'
-        ? 'enemy_elite_thug_era2'
-        : 'enemy_punk_boy_era2';
-    if (assets.getSprite(era2Id)) return era2Id;
+  const family =
+    baseSpriteId === 'enemy_elite_thug' || baseSpriteId === 'enemy_rival_boss'
+      ? 'enemy_elite_thug'
+      : 'enemy_punk_boy';
+  const maxEra = Math.min(6, Math.max(1, Math.floor(hqLevel)));
+  for (let era = maxEra; era >= 2; era--) {
+    const candidate = `${family}_era${era}`;
+    if (assets.getSprite(candidate)) return candidate;
   }
   return baseSpriteId;
 }
@@ -483,7 +487,13 @@ export function drawRaider(
 
   // Always-visible crimson enemy threat tag + HP bar (zero confusion with blue allies!)
   const badgeLabel = r.isBoss
-    ? hqLevel >= 2
+    ? hqLevel >= 5
+      ? '👑 機甲総長'
+      : hqLevel >= 4
+      ? '👑 蒸気将軍'
+      : hqLevel >= 3
+      ? '👑 黒騎士将'
+      : hqLevel >= 2
       ? '👑 敵将'
       : '👑 族長'
     : r.archetype === 'elite_thug'

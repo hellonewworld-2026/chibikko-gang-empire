@@ -72,4 +72,40 @@ describe('SpriteAssetManager', () => {
     expect(await mgr.loadManifest()).toBe(true);
     expect(mgr.hasManifest()).toBe(true);
   });
+
+  it('validates every entry in public/assets/sprites/manifest.json has valid display size, sheet metadata, and covers all stage facilities', async () => {
+    const manifestMod = await import('../../public/assets/sprites/manifest.json');
+    const { STAGE_1_SNOWLOT } = await import('../data/stages/stage1_snowlot');
+
+    const raw = (manifestMod.default ?? manifestMod) as {
+      sprites: Record<
+        string,
+        {
+          id?: string;
+          path?: string;
+          displayWidth?: number;
+          displayHeight?: number;
+          sheet?: { cols?: number; rows?: number; frameWidth?: number; frameHeight?: number };
+        }
+      >;
+    };
+
+    const entries = Object.entries(raw.sprites);
+    expect(entries.length).toBeGreaterThanOrEqual(100);
+
+    for (const [key, entry] of entries) {
+      expect(entry.id, `id mismatch for ${key}`).toBe(key);
+      expect(typeof entry.path, `missing path for ${key}`).toBe('string');
+      expect(entry.displayWidth ?? 0, `invalid displayWidth for ${key}`).toBeGreaterThan(0);
+      expect(entry.displayHeight ?? 0, `invalid displayHeight for ${key}`).toBeGreaterThan(0);
+      if (entry.path!.endsWith('_sheet.png')) {
+        expect(entry.sheet?.cols, `missing sheet.cols for ${key}`).toBe(4);
+        expect(entry.sheet?.rows, `missing sheet.rows for ${key}`).toBeGreaterThanOrEqual(1);
+      }
+    }
+
+    for (const fac of STAGE_1_SNOWLOT.facilities) {
+      expect(raw.sprites[fac.spriteId], `unregistered facility spriteId: ${fac.spriteId}`).toBeDefined();
+    }
+  });
 });
