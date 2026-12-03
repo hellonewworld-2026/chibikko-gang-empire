@@ -114,7 +114,7 @@ export const TECH_TREE: readonly TechDef[] = [
   {
     id: 'tribal_tactics',
     name: '骨やり＆部族防衛陣',
-    icon: '🦴',
+    icon: '🏹',
     requiredEra: 1,
     prerequisiteTechIds: ['stone_tools', 'fur_clothing'],
     cost: { wood: 115, stone: 85, meat: 60, fur: 55 },

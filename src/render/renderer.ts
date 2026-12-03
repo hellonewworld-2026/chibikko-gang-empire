@@ -146,7 +146,7 @@ export class GameRenderer {
       ) {
         renderables.push({
           y: fs.cashPileY + 12,
-          draw: (c) => drawFacilityPile(c, assets, fs, state.time),
+          draw: (c) => drawFacilityPile(c, assets, fs, state.time, state.hqLevel),
         });
       }
     }
@@ -171,7 +171,8 @@ export class GameRenderer {
             pk.type,
             pk.x,
             pk.y - 4 + Math.sin(state.time * 6 + pk.id) * 3,
-            1.15
+            1.15,
+            state.hqLevel
           ),
       });
     }
@@ -180,7 +181,7 @@ export class GameRenderer {
     for (const cust of state.customers) {
       renderables.push({
         y: cust.y,
-        draw: (c) => drawCustomer(c, assets, cust),
+        draw: (c) => drawCustomer(c, assets, cust, state.hqLevel),
       });
     }
 
@@ -243,7 +244,7 @@ export class GameRenderer {
       const t = Math.min(1, f.t);
       const x = f.startX + (f.targetX - f.startX) * t;
       const y = f.startY + (f.targetY - f.startY) * t - Math.sin(t * Math.PI) * f.arcHeight;
-      drawItemIconWorld(ctx, assets, f.type, x, y, 1.0);
+      drawItemIconWorld(ctx, assets, f.type, x, y, 1.0, state.hqLevel);
     }
 
     const allowParticles = settings ? settings.showParticles : true;

@@ -19,15 +19,13 @@ export function drawItemIconWorld(
   item: ItemId,
   x: number,
   y: number,
-  scale = 1
+  scale = 1,
+  hqLevel = 1
 ): void {
   const def = ITEMS[item];
-  if (
-    item !== 'stone' &&
-    item !== 'meat' &&
-    item !== 'fur' &&
-    drawManagedSprite(ctx, assets, def.spriteId, { x, y, scale: scale * 0.78 })
-  ) {
+  const spriteId =
+    item === 'cash' && hqLevel <= 3 ? 'item_coin' : def.spriteId;
+  if (drawManagedSprite(ctx, assets, spriteId, { x, y, scale: scale * 0.86 })) {
     return;
   }
 
@@ -404,7 +402,8 @@ export function drawHenchman(
 export function drawCustomer(
   ctx: CanvasRenderingContext2D,
   assets: SpriteAssetManager,
-  c: Readonly<Customer>
+  c: Readonly<Customer>,
+  hqLevel = 1
 ): void {
   const mobDef = MOBS[c.archetype];
   const moveRatio = c.state === 'buying' ? 0.05 : 0.78;
@@ -436,7 +435,7 @@ export function drawCustomer(
   if (c.state === 'buying') {
     ctx.font = '700 11px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('💵', 0, -36);
+    ctx.fillText(hqLevel <= 3 ? '🪙' : '💵', 0, -36);
   }
 
   ctx.restore();

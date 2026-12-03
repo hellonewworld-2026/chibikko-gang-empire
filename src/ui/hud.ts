@@ -236,6 +236,10 @@ export function syncHud(
   // Cash is completely hidden throughout Era 1 (no money in primitive stone age!)
   hud.elCash.textContent = String(state.inventory.cash);
   hud.elCashPill.classList.toggle('hidden', isEra1);
+  const cashIconEl = hud.elCashPill.firstElementChild;
+  if (cashIconEl) {
+    cashIconEl.textContent = state.hqLevel <= 3 ? '🪙' : '💵';
+  }
 
   // Progressive button reveal: Crew Roles on 1st crew -> Research on Bonfire Lv.2 -> Boss Upgrades on Stone Workshop!
   const workshopBuilt = Boolean(state.facilities.stone_workshop?.built);
