@@ -21,6 +21,11 @@ export interface FacilityState {
   id: FacilityId;
   built: boolean;
   paid: Partial<Record<ItemId, number>>;
+  hp: number;
+  maxHp: number;
+  damaged: boolean;
+  repairPaid: Partial<Record<ItemId, number>>;
+  underAttackTimer: number;
   buildPopAnim: number;
   cycleTimer: number;
   turretCooldown: number;
@@ -368,6 +373,8 @@ export interface GameState {
   raidTimer: number;
   raidWave: number;
   raidBannerTimer: number;
+  raidApproachAngle: number;
+  frostWarnCooldown: number;
   wildlifeSpawnTimer: number;
   resourceSpeedMult: number;
   remoteStreamTimer: number;

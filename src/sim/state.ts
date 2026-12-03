@@ -13,7 +13,7 @@ import {
   getStage1HqDef,
   STAGE_1_SNOWLOT,
 } from '../data/stages/stage1_snowlot';
-import type { FacilityId, StageDef } from '../data/stages/types';
+import type { FacilityDef, FacilityId, StageDef } from '../data/stages/types';
 import { TOOLS, type ToolTier } from '../data/tools';
 import {
   createDefaultUpgrades,
@@ -108,13 +108,36 @@ function createInitialObstacles(stage: StageDef): ObstacleState[] {
   });
 }
 
+export function getFacilityMaxHp(def: Readonly<FacilityDef>): number {
+  const era = Math.max(1, def.unlockHqLevel);
+  if (def.kind === 'turret') {
+    return 160 + era * 35;
+  }
+  return 100 + era * 25;
+}
+
+export function getFacilityRepairCost(def: Readonly<FacilityDef>): ItemCostMap {
+  const out: ItemCostMap = {};
+  for (const [k, req] of Object.entries(def.cost)) {
+    if (typeof req !== 'number' || req <= 0) continue;
+    out[k as ItemId] = Math.max(1, Math.round(req * 0.35));
+  }
+  return out;
+}
+
 function createInitialFacilities(stage: StageDef): Record<FacilityId, FacilityState> {
   const map = {} as Record<FacilityId, FacilityState>;
   for (const def of stage.facilities) {
+    const maxHp = getFacilityMaxHp(def);
     map[def.id] = {
       id: def.id,
       built: false,
       paid: {},
+      hp: maxHp,
+      maxHp,
+      damaged: false,
+      repairPaid: {},
+      underAttackTimer: 0,
       buildPopAnim: 0,
       cycleTimer: 0,
       turretCooldown: 0,
@@ -537,9 +560,11 @@ export function createInitialState(stage: StageDef = STAGE_1_SNOWLOT): GameState
     wildlife: [],
     snowflakes: createSnowflakes(stage),
 
-    raidTimer: 58,
+    raidTimer: 66,
     raidWave: 0,
     raidBannerTimer: 0,
+    raidApproachAngle: 0.45,
+    frostWarnCooldown: 0,
     wildlifeSpawnTimer: 1.8,
     resourceSpeedMult: 1.0,
     remoteStreamTimer: 8.0,
@@ -647,6 +672,8 @@ export function hydrateStateFromSave(
     if (!saved) continue;
     const fs = state.facilities[def.id];
     fs.built = saved.built;
+    fs.damaged = Boolean(saved.damaged && saved.built);
+    fs.hp = fs.damaged ? 0 : fs.maxHp;
     fs.paid = { ...saved.paid };
     fs.pendingCash = saved.pendingCash;
     fs.pendingWood = saved.pendingWood;
@@ -687,6 +714,7 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
     const fs = state.facilities[def.id];
     facilities[def.id] = {
       built: fs.built,
+      ...(fs.damaged && fs.built ? { damaged: true } : {}),
       paid: { ...fs.paid },
       pendingCash: fs.pendingCash,
       pendingWood: fs.pendingWood,

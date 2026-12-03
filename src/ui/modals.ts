@@ -451,16 +451,16 @@ export class ModalController {
     const state = this.cb.getState();
     this.elUpgradeList.innerHTML = '';
 
-    // Era 1-6 Progressive Unlocked Capabilities Roadmap Strip
+    // Era-Progressive Unlocked Capabilities Strip (only reveals Eras reached so far!)
     const abilityBox = document.createElement('div');
     abilityBox.className = 'era-abilities-box';
-    const eraRows = ([1, 2, 3, 4, 5, 6] as EraLevel[])
+    const reachedEras = ([1, 2, 3, 4, 5, 6] as EraLevel[]).filter((era) => era <= state.hqLevel);
+    const eraRows = reachedEras
       .map((era) => {
         const ab = ERA_UNLOCKED_ABILITIES[era];
-        const unlocked = state.hqLevel >= era;
         return `
-          <div class="era-ability-chip ${unlocked ? 'era-ability-unlocked' : 'era-ability-locked'}">
-            <span class="era-ab-badge">${unlocked ? '✅' : '🔒'} Era ${era}</span>
+          <div class="era-ability-chip era-ability-unlocked">
+            <span class="era-ab-badge">✅ Era ${era}</span>
             <span class="era-ab-title">${ab.icon} ${ab.title}</span>
             <span class="era-ab-desc">${ab.summary}</span>
           </div>
@@ -468,7 +468,7 @@ export class ModalController {
       })
       .join('');
     abilityBox.innerHTML = `
-      <div class="era-abilities-head">🌟 時代ごとに増える特殊能力（現在 Era ${state.hqLevel}/6）</div>
+      <div class="era-abilities-head">🌟 解放済みの時代能力（現在 Era ${state.hqLevel}）</div>
       <div class="era-abilities-grid">${eraRows}</div>
     `;
     this.elUpgradeList.appendChild(abilityBox);
@@ -533,7 +533,12 @@ export class ModalController {
     const doc = computeDoctrineModifiers(state.empire);
     this.elTechList.innerHTML = '';
 
-    for (const tech of TECH_TREE) {
+    // Progressive Era visibility: hide technologies from future unreached eras!
+    const visibleTechs = TECH_TREE.filter(
+      (tech) => tech.requiredEra <= state.hqLevel || state.unlockedTechIds.includes(tech.id)
+    );
+
+    for (const tech of visibleTechs) {
       const unlocked = state.unlockedTechIds.includes(tech.id);
       const check = canUnlockTech(
         tech.id,
@@ -577,6 +582,15 @@ export class ModalController {
       });
 
       this.elTechList.appendChild(row);
+    }
+
+    if (state.hqLevel < 6) {
+      const nextNote = document.createElement('div');
+      nextNote.className = 'upgrade-desc';
+      nextNote.style.textAlign = 'center';
+      nextNote.style.padding = '8px 4px 2px';
+      nextNote.textContent = `🔒 次の時代（Era ${state.hqLevel + 1}）へ進むと、新たな研究が表示されます。`;
+      this.elTechList.appendChild(nextNote);
     }
   }
 

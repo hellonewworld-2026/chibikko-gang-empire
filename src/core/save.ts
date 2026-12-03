@@ -121,6 +121,7 @@ export interface SavedEmpireState {
 
 export interface SavedFacilityState {
   built: boolean;
+  damaged?: boolean;
   paid: Partial<Record<ItemId, number>>;
   pendingCash: number;
   pendingWood: number;
@@ -355,12 +356,16 @@ export function sanitizeSaveV2(raw: unknown): SaveSchemaV2 {
   if (isRecord(raw['facilities'])) {
     for (const [facilityId, rawFacility] of Object.entries(raw['facilities'])) {
       if (!FACILITY_ID_SET.has(facilityId) || !isRecord(rawFacility)) continue;
-      facilities[facilityId] = {
+      const facEntry: SavedFacilityState = {
         built: Boolean(rawFacility['built']),
         paid: sanitizePartialItemRecord(rawFacility['paid']),
         pendingCash: sanitizeNonNegFloat(rawFacility['pendingCash'], 0),
         pendingWood: sanitizeNonNegFloat(rawFacility['pendingWood'], 0),
       };
+      if (rawFacility['damaged'] === true && facEntry.built) {
+        facEntry.damaged = true;
+      }
+      facilities[facilityId] = facEntry;
     }
   }
 

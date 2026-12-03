@@ -11,6 +11,7 @@ import {
 import { getBonfireUpgradeCost, type FrozenSurvivorState } from '../sim/primitive';
 import { getTotalItemCount } from '../sim/stack';
 import {
+  getFacilityRepairCost,
   getPlayerToolTier,
   getRemainingCost,
   isFacilityUnlockedNow,
@@ -71,10 +72,19 @@ export function drawConstructionPads(
     );
   }
 
-  // Unlocked unbuilt facility pads (strictly guided step-by-step in Era 1!)
+  // Unlocked unbuilt facility pads + Damaged facility repair pads
   for (const def of state.stage.facilities) {
     const fs = state.facilities[def.id];
-    if (fs.built || !isFacilityUnlockedNow(state, def)) continue;
+    if (fs.built) {
+      if (fs.damaged) {
+        const repairCost = getFacilityRepairCost(def);
+        const rem = getRemainingCost(repairCost, fs.repairPaid);
+        const progress = computeCostProgress(repairCost, fs.repairPaid);
+        drawSinglePad(ctx, state, def.padX, def.padY, `🔧 修復:${def.shortName}`, rem, progress, pulse, '#ea580c', 'facility');
+      }
+      continue;
+    }
+    if (!isFacilityUnlockedNow(state, def)) continue;
     const rem = getRemainingCost(def.cost, fs.paid);
     const progress = computeCostProgress(def.cost, fs.paid);
     drawSinglePad(ctx, state, def.padX, def.padY, def.shortName, rem, progress, pulse, def.color, 'facility');
@@ -485,18 +495,39 @@ export function drawFacilityBuilding(
   def: Readonly<FacilityDef>,
   fs: Readonly<FacilityState>,
   time: number,
-  showLabel = false
+  showLabel = false,
+  showTurretRange = false
 ): void {
   const pop = 1 + Math.sin(fs.buildPopAnim * Math.PI) * 0.22;
 
   ctx.save();
   ctx.translate(def.x, def.y);
+
+  // Subtle Tower-Defense turret coverage ring during incoming/active raids
+  if (def.kind === 'turret' && !fs.damaged && showTurretRange && def.range) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.06)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.32)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, def.range, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   ctx.scale(pop, pop);
 
   ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
   ctx.beginPath();
   ctx.ellipse(0, 16, 46, 20, 0, 0, Math.PI * 2);
   ctx.fill();
+
+  const prevAlpha = ctx.globalAlpha;
+  if (fs.damaged) {
+    ctx.globalAlpha = 0.45;
+  }
 
   const drew = drawManagedSprite(ctx, assets, def.spriteId, {
     x: 0,
@@ -556,6 +587,48 @@ export function drawFacilityBuilding(
         ctx.textAlign = 'center';
         ctx.fillText(def.kind === 'vault' ? '👑' : '✨', 0, -64 + bob);
       }
+    }
+  }
+
+  ctx.globalAlpha = prevAlpha;
+
+  // Damaged badge or live HP bar when taking raid damage
+  if (fs.damaged) {
+    ctx.font = '900 10px "Noto Sans JP", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    const brokenLbl = '💥 破損・要修復';
+    const bw = ctx.measureText(brokenLbl).width + 12;
+    ctx.fillStyle = 'rgba(127, 29, 29, 0.92)';
+    ctx.strokeStyle = '#fca5a5';
+    ctx.lineWidth = 1.4;
+    roundRectPath(ctx, -bw / 2, -62, bw, 17, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef2f2';
+    ctx.fillText(brokenLbl, 0, -49.5);
+  } else if (fs.hp < fs.maxHp) {
+    const ratio = Math.max(0, Math.min(1, fs.hp / Math.max(1, fs.maxHp)));
+    const barW = 54;
+    const barY = -58;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    roundRectPath(ctx, -barW / 2 - 1.5, barY - 1.5, barW + 3, 7.5, 3);
+    ctx.fill();
+    ctx.fillStyle = ratio > 0.55 ? '#4ade80' : ratio > 0.25 ? '#f59e0b' : '#ef4444';
+    roundRectPath(ctx, -barW / 2, barY, Math.max(2, barW * ratio), 4.5, 2);
+    ctx.fill();
+
+    if (fs.underAttackTimer > 0) {
+      const pulse = 0.72 + Math.sin(time * 10) * 0.28;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.font = '900 9.5px "Noto Sans JP", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fca5a5';
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = 2.6;
+      ctx.strokeText('⚔️ 防衛せよ！', 0, barY - 5);
+      ctx.fillText('⚔️ 防衛せよ！', 0, barY - 5);
+      ctx.restore();
     }
   }
 

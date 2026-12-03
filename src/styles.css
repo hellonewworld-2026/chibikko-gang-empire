@@ -1488,15 +1488,18 @@ button.pill:active {
 .title-emblem-main {
   margin: 0;
   font-family: 'Dela Gothic One', 'M PLUS Rounded 1c', 'Hiragino Kaku Gothic ProN', sans-serif;
-  font-size: clamp(26px, 5vw, 48px);
-  line-height: 1.08;
-  letter-spacing: 0.04em;
-  color: #fffbeb;
-  -webkit-text-stroke: 1.8px #451a03;
+  font-size: clamp(28px, 5.2vw, 50px);
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.05em;
+  color: #fef08a;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 5px #451a03;
   text-shadow:
-    0 3px 0 #78350f,
-    0 6px 0 #290e02,
-    0 12px 24px rgba(0, 0, 0, 0.8);
+    0 4px 0 #78350f,
+    0 7px 0 #290e02,
+    0 0 26px rgba(250, 204, 21, 0.45),
+    0 12px 24px rgba(0, 0, 0, 0.85);
 }
 
 .title-emblem-sub {
