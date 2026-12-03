@@ -651,7 +651,8 @@ export function drawFacilityPile(
   ctx: CanvasRenderingContext2D,
   assets: SpriteAssetManager,
   fs: Readonly<FacilityState>,
-  time: number
+  time: number,
+  hqLevel = 1
 ): void {
   ctx.save();
   ctx.translate(fs.cashPileX, fs.cashPileY);
@@ -660,15 +661,15 @@ export function drawFacilityPile(
   if (fs.pendingCash >= 1) {
     const stacks = Math.min(8, Math.max(1, Math.ceil(fs.pendingCash / 12)));
     for (let i = 0; i < stacks; i++) {
-      drawItemIconWorld(ctx, assets, 'cash', (i % 2) * 8 - 4, -i * 4 + bob, 1.0);
+      drawItemIconWorld(ctx, assets, 'cash', (i % 2) * 8 - 4, -i * 4 + bob, 1.0, hqLevel);
     }
     ctx.font = '900 11px "Noto Sans JP", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 3;
-    const lbl = `💵${Math.floor(fs.pendingCash)}`;
+    const lbl = `${hqLevel <= 3 ? '🪙' : '💵'}${Math.floor(fs.pendingCash)}`;
     ctx.strokeText(lbl, 0, -stacks * 4 - 8);
-    ctx.fillStyle = '#4ade80';
+    ctx.fillStyle = hqLevel <= 3 ? '#fde047' : '#4ade80';
     ctx.fillText(lbl, 0, -stacks * 4 - 8);
   }
 

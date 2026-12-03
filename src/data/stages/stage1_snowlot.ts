@@ -452,7 +452,7 @@ export const STAGE1_FACILITIES: readonly FacilityDef[] = [
     id: 'scrap_smithy',
     name: '古代青銅＆たたら製鉄炉',
     shortName: '青銅製鉄炉',
-    description: '鉱石を精錬して青銅・鉄材（🔩）を自動生産する古代の鍛冶炉！',
+    description: '鉱石を精錬して青銅・鉄材（⛏️）を自動生産する古代の鍛冶炉！',
     kind: 'generator',
     spriteId: 'facility_bronze_smithy',
     unlockHqLevel: 2,
@@ -882,7 +882,7 @@ export const STAGE1_NODE_PROFILES: Readonly<Record<ResourceNodeKind, ResourceNod
   },
   crate: {
     kind: 'crate',
-    name: '空き地の木箱',
+    name: '雪原の薪木積み',
     spriteId: 'node_crate',
     requiredTier: 1,
     maxHp: 3,
@@ -895,7 +895,7 @@ export const STAGE1_NODE_PROFILES: Readonly<Record<ResourceNodeKind, ResourceNod
   },
   timber: {
     kind: 'timber',
-    name: '角材＆鉄くずパレット',
+    name: '伐採原木＆銅鉄鉱床',
     spriteId: 'node_timber',
     requiredTier: 2,
     maxHp: 6,
@@ -908,7 +908,7 @@ export const STAGE1_NODE_PROFILES: Readonly<Record<ResourceNodeKind, ResourceNod
   },
   iron_container: {
     kind: 'iron_container',
-    name: '凍結鉄コンテナ',
+    name: '極寒の鉄鉱石脈',
     spriteId: 'node_iron_container',
     requiredTier: 3,
     maxHp: 12,
@@ -921,7 +921,7 @@ export const STAGE1_NODE_PROFILES: Readonly<Record<ResourceNodeKind, ResourceNod
   },
   gold_container: {
     kind: 'gold_container',
-    name: '極寒黄金コンテナ',
+    name: '氷河の黄金氷晶脈',
     spriteId: 'node_gold_container',
     requiredTier: 4,
     maxHp: 20,
@@ -934,7 +934,7 @@ export const STAGE1_NODE_PROFILES: Readonly<Record<ResourceNodeKind, ResourceNod
   },
   golden_bonus: {
     kind: 'golden_bonus',
-    name: '黄金ボーナス木箱',
+    name: '秘宝の物資束',
     spriteId: 'node_gold_container',
     requiredTier: 1,
     maxHp: 4,
