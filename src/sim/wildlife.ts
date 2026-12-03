@@ -178,14 +178,16 @@ export function updateWildlife(
 
   const stage = state.stage;
   const unlockedSectorCount = state.grid.unlockedSectorIds.length;
+  const thawBonus = state.worldEvent.activeId === 'thaw_hunt' ? 3 : 0;
   const targetCount =
-    state.hqLevel >= 2
+    (state.hqLevel >= 2
       ? 6
-      : Math.min(8, Math.max(2, 1 + unlockedSectorCount));
+      : Math.min(8, Math.max(2, 1 + unlockedSectorCount))) + thawBonus;
 
   // Periodic wildlife spawn on unlocked snow tiles outside central bonfire safe zone
   const speedMult = Math.max(0.25, state.resourceSpeedMult || 1.0);
-  state.wildlifeSpawnTimer -= dt * speedMult;
+  const thawSpawnMult = state.worldEvent.activeId === 'thaw_hunt' ? 2.5 : 1.0;
+  state.wildlifeSpawnTimer -= dt * speedMult * thawSpawnMult;
   if (state.wildlifeSpawnTimer <= 0 && state.wildlife.length < targetCount) {
     state.wildlifeSpawnTimer = state.wildlife.length < 2 ? 1.8 : 7.5;
     const { hqTileX, hqTileY } = state.grid.origin;
@@ -346,8 +348,10 @@ export function damageWildAnimal(
   }
   const parts: string[] = [];
   let offset = -10;
-  for (const [k, amt] of Object.entries(def.drops)) {
-    if (typeof amt !== 'number' || amt <= 0) continue;
+  const huntMult = state.worldEvent.activeId === 'thaw_hunt' ? 1.6 : 1.0;
+  for (const [k, rawAmt] of Object.entries(def.drops)) {
+    if (typeof rawAmt !== 'number' || rawAmt <= 0) continue;
+    const amt = Math.max(1, Math.round(rawAmt * huntMult));
     const itemId = k as CarryItemId;
     state.pickups.push({
       id: state.nextEntityId++,

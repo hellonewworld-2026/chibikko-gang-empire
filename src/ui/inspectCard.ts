@@ -6,13 +6,22 @@ import {
 import { getItemDef, type ItemId } from '../data/items';
 import { getStage1FacilityDef } from '../data/stages/stage1_snowlot';
 import type { FacilityDef, FacilityId } from '../data/stages/types';
+import {
+  computeEffectiveTowerStats,
+  getTowerBranchSpec,
+  isTowerFacilityId,
+  TOWER_BRANCHES,
+  TOWER_BRANCH_META,
+} from '../data/towers';
 import { getFacilityWorldPos } from '../sim/facilityPos';
 import { getTotalItemCount } from '../sim/stack';
 import {
   canUpgradeFacilityEra,
+  canUpgradeTowerBranch,
   getFacilityOperator,
   setCrewAssignment,
   upgradeFacilityEra,
+  upgradeTowerBranch,
 } from '../sim/state';
 import type { GameState, Henchman, SimCallbacks } from '../sim/types';
 
@@ -22,6 +31,7 @@ export interface FacilityInspectCardOptions {
   readonly onSave: () => void;
   readonly onSyncHud: () => void;
   readonly onPlayTap?: () => void;
+  readonly onStartRelocate?: (facilityId: FacilityId) => void;
 }
 
 const FACILITY_TAP_RADIUS_PX = 62;
@@ -74,6 +84,7 @@ export class FacilityInspectCard {
   private readonly opts: FacilityInspectCardOptions;
   private selectedFacilityId: FacilityId | null = null;
   private lastCostSig = '';
+  private lastTowerSig = '';
   private lastStaffSig = '';
 
   private readonly elCard = document.getElementById('facility-inspect-card')!;
@@ -84,6 +95,10 @@ export class FacilityInspectCard {
   private readonly elNextLine = document.getElementById('inspect-next-line')!;
   private readonly elCostRow = document.getElementById('inspect-cost-row')!;
   private readonly btnUpgrade = document.getElementById('btn-inspect-upgrade') as HTMLButtonElement;
+  private readonly btnRelocate = document.getElementById('btn-inspect-relocate') as HTMLButtonElement;
+  private readonly elTowerSection = document.getElementById('inspect-tower-section')!;
+  private readonly elTowerHead = document.getElementById('inspect-tower-head')!;
+  private readonly elTowerBranches = document.getElementById('inspect-tower-branches')!;
   private readonly elStaffInfo = document.getElementById('inspect-staff-info')!;
   private readonly elStaffActions = document.getElementById('inspect-staff-actions')!;
 
@@ -106,6 +121,19 @@ export class FacilityInspectCard {
         this.opts.onSyncHud();
       }
     });
+
+    this.btnRelocate.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const fid = this.selectedFacilityId;
+      if (!fid) return;
+      const state = this.opts.getState();
+      if (!state.grid.freePlacementUnlocked || !state.facilities[fid]?.built) return;
+      state.relocatingFacilityId = fid;
+      this.close();
+      this.opts.onPlayTap?.();
+      this.opts.onStartRelocate?.(fid);
+      this.opts.onSyncHud();
+    });
   }
 
   public isOpen(): boolean {
@@ -125,6 +153,7 @@ export class FacilityInspectCard {
     }
     this.selectedFacilityId = facilityId;
     this.lastCostSig = '';
+    this.lastTowerSig = '';
     this.lastStaffSig = '';
     this.opts.onPlayTap?.();
     this.render();
@@ -164,18 +193,33 @@ export class FacilityInspectCard {
     const hasOperator = Boolean(operator) && !fs.damaged;
     const curStats = getFacilityTierStats(def, fs.eraTier, hasOperator);
     const check = canUpgradeFacilityEra(state, fid);
+    const isTurret = isTowerFacilityId(fid);
 
     this.elTierBadge.textContent = fs.eraTier >= 6 ? '★MAX Era 6' : `Era ${fs.eraTier}`;
     this.elTierBadge.classList.toggle('tier-max', fs.eraTier >= 6);
     this.elTitle.textContent = getFacilityEvolvedName(def, fs.eraTier);
 
-    const perfSummary = describeFacilityTierPerformance(def, curStats);
+    let perfSummary = describeFacilityTierPerformance(def, curStats);
+    if (isTurret) {
+      const effTower = computeEffectiveTowerStats(curStats, fs.towerBranch, fs.towerLevel);
+      const specLabel = effTower.branchSpec
+        ? ` [${effTower.branchSpec.icon}${effTower.branchSpec.nameJa}Lv${fs.towerLevel}]`
+        : '';
+      perfSummary = `砲撃 威力${effTower.damage}/射程${effTower.range}/間隔${effTower.cycleTime.toFixed(2)}s${specLabel}`;
+    }
     const hpNote = fs.damaged
       ? ' 💥 破損中（修復パッドで直そう）'
       : fs.hp < fs.maxHp
       ? ` ・耐久 ${Math.ceil(fs.hp)}/${fs.maxHp}`
       : ` ・耐久 ${fs.maxHp}`;
     this.elPerf.textContent = `${perfSummary}${hpNote}`;
+
+    this.btnRelocate.disabled = !state.grid.freePlacementUnlocked || fs.damaged;
+    this.btnRelocate.textContent = !state.grid.freePlacementUnlocked
+      ? '🔒 3区画で移動'
+      : fs.damaged
+      ? '🔧 要修復'
+      : '📦 配置換え';
 
     // Era Upgrade box
     const upgradeSig = `${fid}:${fs.eraTier}:${state.hqLevel}:${fs.damaged ? 1 : 0}:${
@@ -213,6 +257,75 @@ export class FacilityInspectCard {
         this.btnUpgrade.textContent = check.ok
           ? `⬆️ Era ${check.nextTier} へ進化`
           : `🔒 ${check.reason ?? '進化条件未達'}`;
+      }
+    }
+
+    // Tower 3-Branch Specialization section
+    if (!isTurret || fs.damaged) {
+      this.elTowerSection.classList.add('hidden');
+      this.lastTowerSig = '';
+    } else {
+      this.elTowerSection.classList.remove('hidden');
+      const branchChecks = TOWER_BRANCHES.map((br) => ({
+        branch: br,
+        check: canUpgradeTowerBranch(state, fid, br),
+      }));
+      const towerSig = `${fid}:${fs.towerBranch ?? 'none'}:${fs.towerLevel}:${branchChecks
+        .map((c) => `${c.branch}:${c.check.ok ? 1 : 0}:${c.check.targetLevel}:${c.check.reason ?? ''}`)
+        .join('|')}:${state.inventory.cash}:${state.inventory.wood}:${state.inventory.stone}:${state.inventory.scrap}`;
+      if (towerSig !== this.lastTowerSig) {
+        this.lastTowerSig = towerSig;
+        if (fs.towerBranch) {
+          const curSpec = getTowerBranchSpec(fs.towerBranch, fs.towerLevel);
+          this.elTowerHead.textContent = `🏰 系統: ${curSpec.icon}${curSpec.nameJa} Lv.${fs.towerLevel}（${curSpec.summaryJa}）`;
+        } else {
+          this.elTowerHead.textContent = '🏰 防衛塔特化系統（3分岐・Lv.1〜3）を選択';
+        }
+        this.elTowerBranches.innerHTML = '';
+        const currencyIcon = state.hqLevel <= 3 ? '🪙' : '💵';
+        for (const { branch, check: bCheck } of branchChecks) {
+          const meta = TOWER_BRANCH_META[branch];
+          const isCurrent = fs.towerBranch === branch;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `tower-branch-btn${isCurrent ? ' branch-active' : ''}`;
+          btn.disabled = !bCheck.ok;
+          btn.title = meta.descJa;
+
+          const topLine = document.createElement('div');
+          if (bCheck.actionType === 'maxed' && isCurrent) {
+            topLine.textContent = `${meta.icon} ${meta.nameJa} ★MAX`;
+          } else if (isCurrent) {
+            topLine.textContent = `${meta.icon} Lv.${bCheck.targetLevel} 強化`;
+          } else if (fs.towerBranch !== null) {
+            topLine.textContent = `${meta.icon} ${meta.nameJa}へ切替`;
+          } else {
+            topLine.textContent = `${meta.icon} ${meta.nameJa}`;
+          }
+
+          const costLine = document.createElement('div');
+          costLine.className = 'tower-branch-cost';
+          if (bCheck.actionType === 'maxed') {
+            costLine.textContent = meta.descJa;
+          } else {
+            const costText = Object.entries(bCheck.cost)
+              .filter(([, req]) => typeof req === 'number' && req > 0)
+              .map(([k, req]) => `${k === 'cash' ? currencyIcon : getItemDef(k as ItemId).icon}${req}`)
+              .join(' ');
+            costLine.textContent = costText || meta.descJa;
+          }
+
+          btn.append(topLine, costLine);
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (upgradeTowerBranch(state, fid, branch, this.opts.simCallbacks)) {
+              this.lastTowerSig = '';
+              this.render();
+              this.opts.onSyncHud();
+            }
+          });
+          this.elTowerBranches.appendChild(btn);
+        }
       }
     }
 

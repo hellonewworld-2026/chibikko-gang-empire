@@ -7,6 +7,8 @@ import {
   type EnemyArchetype,
 } from '../data/characters';
 import { createEmptyEmpireScores } from '../data/doctrines';
+import { getEraBossForEra } from '../data/eraBosses';
+import { WORLD_EVENTS } from '../data/events';
 import {
   getFacilityEraUpgradeCost,
   getFacilityEvolvedName,
@@ -23,6 +25,13 @@ import type { EraLevel, FacilityDef, FacilityId, StageDef } from '../data/stages
 import { getTechsByEra } from '../data/techTree';
 import { TOOLS, type ToolTier } from '../data/tools';
 import {
+  getTowerUpgradePlan,
+  isTowerFacilityId,
+  TOWER_BRANCH_META,
+  type TowerBranch,
+  type TowerLevel,
+} from '../data/towers';
+import {
   createDefaultUpgrades,
   getBaseFortressAutoSpeedMult,
   getBaseHarvestPower,
@@ -36,17 +45,19 @@ import {
   UPGRADE_MAP,
 } from '../data/upgrades';
 import { createInitialDayNightState } from './dayNight';
-import { spawnCelebrationConfetti, spawnFloatingText } from './effects';
+import { spawnCelebrationConfetti, spawnFloatingText, spawnParticles } from './effects';
 import { computeDoctrineModifiers, resolveDominantPath } from './empire';
 import { getFacilityWorldPos } from './facilityPos';
 import { createInitialFeverState, getFeverMultipliers } from './fever';
 import {
+  canPlaceFootprint,
   createInitialGridState,
   getSectorById,
   getSectorPadWorldPos,
   isSectorUnlockable,
   type HeatSource,
   type SectorDef,
+  type TileRect,
   TILE_SIZE,
   worldToTile,
 } from './grid';
@@ -141,6 +152,9 @@ function createInitialFacilities(stage: StageDef): Record<FacilityId, FacilitySt
       id: def.id,
       built: false,
       eraTier,
+      towerBranch: null,
+      towerLevel: 1,
+      muzzleFlashTimer: 0,
       paid: {},
       hp: maxHp,
       maxHp,
@@ -451,6 +465,171 @@ export function upgradeFacilityEra(
   return true;
 }
 
+export interface TowerBranchUpgradeCheck {
+  readonly ok: boolean;
+  readonly reason?: string;
+  readonly cost: ItemCostMap;
+  readonly targetLevel: TowerLevel;
+  readonly actionType: 'select' | 'upgrade' | 'switch' | 'maxed';
+}
+
+export function canUpgradeTowerBranch(
+  state: Readonly<GameState>,
+  facilityId: FacilityId,
+  targetBranch: TowerBranch
+): TowerBranchUpgradeCheck {
+  const def = getStage1FacilityDef(facilityId);
+  const fs = state.facilities[facilityId];
+  if (!def || !fs || !fs.built || fs.damaged || !isTowerFacilityId(facilityId)) {
+    return { ok: false, reason: '強化対象外', cost: {}, targetLevel: 1, actionType: 'maxed' };
+  }
+  const plan = getTowerUpgradePlan(def, targetBranch, fs.towerBranch, fs.towerLevel, state.hqLevel);
+  if (!plan) {
+    return {
+      ok: false,
+      reason: 'MAX達成',
+      cost: {},
+      targetLevel: fs.towerLevel,
+      actionType: 'maxed',
+    };
+  }
+  for (const [k, req] of Object.entries(plan.cost)) {
+    if (typeof req !== 'number' || req <= 0) continue;
+    const itemId = k as ItemId;
+    const have = getTotalItemCount(state.inventory, state.player.carriedStack, itemId);
+    if (have < req) {
+      return {
+        ok: false,
+        reason: `${getItemDef(itemId).icon}${req} 不足`,
+        cost: plan.cost,
+        targetLevel: plan.targetLevel,
+        actionType: plan.actionType,
+      };
+    }
+  }
+  return {
+    ok: true,
+    cost: plan.cost,
+    targetLevel: plan.targetLevel,
+    actionType: plan.actionType,
+  };
+}
+
+export function upgradeTowerBranch(
+  state: GameState,
+  facilityId: FacilityId,
+  targetBranch: TowerBranch,
+  cb?: SimCallbacks
+): boolean {
+  const check = canUpgradeTowerBranch(state, facilityId, targetBranch);
+  if (!check.ok || check.actionType === 'maxed') return false;
+  const def = getStage1FacilityDef(facilityId);
+  const fs = state.facilities[facilityId];
+  if (!def || !fs) return false;
+
+  for (const [k, req] of Object.entries(check.cost)) {
+    if (typeof req !== 'number' || req <= 0) continue;
+    consumeItem(state.player.carriedStack, state.inventory, k as ItemId, req);
+  }
+
+  fs.towerBranch = targetBranch;
+  fs.towerLevel = check.targetLevel;
+  fs.buildPopAnim = 1;
+  fs.flashTimer = 0.8;
+
+  const pos = getFacilityWorldPos(state, def);
+  const meta = TOWER_BRANCH_META[targetBranch];
+  cb?.onSfx?.('upgrade');
+  spawnParticles(state, pos.x, pos.y - 18, meta.color, 10, 'star', 110);
+  spawnFloatingText(
+    state,
+    pos.x,
+    pos.y - 54,
+    `${meta.icon} ${meta.nameJa} Lv.${fs.towerLevel}！`,
+    meta.color,
+    1.18
+  );
+  cb?.onSave?.(state);
+  return true;
+}
+
+export function getOccupiedRectsExcluding(
+  state: Readonly<GameState>,
+  excludeFacilityId: FacilityId | null
+): TileRect[] {
+  const { hqTileX, hqTileY } = state.grid.origin;
+  const rects: TileRect[] = [
+    { tx: hqTileX - 1, ty: hqTileY - 1, w: 3, h: 3 },
+  ];
+  for (const def of state.stage.facilities) {
+    if (def.id === excludeFacilityId || !state.facilities[def.id]?.built) continue;
+    const pos = getFacilityWorldPos(state, def);
+    rects.push({ tx: pos.tx, ty: pos.ty, w: pos.tileW, h: pos.tileH });
+  }
+  return rects;
+}
+
+export function relocateFacility(
+  state: GameState,
+  facilityId: FacilityId,
+  targetTx: number,
+  targetTy: number,
+  cb?: SimCallbacks
+): { ok: boolean; reason?: string } {
+  if (!state.grid.freePlacementUnlocked) {
+    return { ok: false, reason: '3区画開拓後に自由配置が解放されます' };
+  }
+  const def = getStage1FacilityDef(facilityId);
+  const fs = state.facilities[facilityId];
+  if (!def || !fs || !fs.built) {
+    return { ok: false, reason: '建築済み施設のみ配置換えできます' };
+  }
+
+  const w = def.tileW ?? 2;
+  const h = def.tileH ?? 2;
+  const footprint: TileRect = { tx: targetTx, ty: targetTy, w, h };
+  const occupied = getOccupiedRectsExcluding(state, facilityId);
+  const check = canPlaceFootprint(state.grid, footprint, occupied);
+  if (!check.ok) {
+    return { ok: false, reason: check.message ?? 'その場所には配置できません' };
+  }
+
+  const origin = state.grid.origin;
+  state.grid.customPlacements[facilityId] = {
+    facilityId,
+    tx: targetTx,
+    ty: targetTy,
+    dtx: targetTx - origin.hqTileX,
+    dty: targetTy - origin.hqTileY,
+    w,
+    h,
+  };
+
+  const newPos = getFacilityWorldPos(state, def);
+  fs.cashPileX = newPos.x + 52;
+  fs.cashPileY = newPos.y + 32;
+  fs.buildPopAnim = 1;
+
+  for (const crew of state.henchmen) {
+    if (
+      crew.id === facilityId ||
+      (crew.assignment.kind === 'operate' && crew.assignment.facilityId === facilityId)
+    ) {
+      crew.homeX = newPos.padX;
+      crew.homeY = newPos.padY;
+    }
+  }
+
+  state.groundCacheDirty = true;
+  state.relocatingFacilityId = null;
+  cb?.onSfx?.('buildComplete');
+  spawnCelebrationConfetti(state, newPos.x, newPos.y - 14, 18);
+  const evolvedName = getFacilityEvolvedShortName(def, fs.eraTier);
+  spawnFloatingText(state, newPos.x, newPos.y - 52, `📦 ${evolvedName} を配置換え！`, '#fde047', 1.15);
+  cb?.onSave?.(state);
+  return { ok: true };
+}
+
 export function computeCrewRecruitCost(era: EraLevel, recruitedCrewCount: number): ItemCostMap {
   const idx = Math.max(0, recruitedCrewCount);
   if (era === 1) {
@@ -695,6 +874,14 @@ export function createRaiderEntity(
     fleeing: false,
     hatColor: def.hatColor,
     isBoss: def.isMiniBoss,
+    slowTimer: 0,
+    slowRatio: 0,
+    abilityCooldown: 0,
+    telegraphTimer: 0,
+    telegraphMax: 0,
+    telegraphX: 0,
+    telegraphY: 0,
+    telegraphRadius: 0,
   };
 }
 
@@ -769,6 +956,28 @@ export function createInitialState(stage: StageDef = STAGE_1_SNOWLOT): GameState
     },
     fever: createInitialFeverState(0),
     dayNight: createInitialDayNightState(25),
+    eraBoss: {
+      phase: 'idle',
+      era: 1,
+      bossId: null,
+      warningTimer: 0,
+      approachAngle: 0.45,
+      bossEntityId: null,
+      maxHp: 0,
+      hp: 0,
+    },
+    worldEvent: {
+      activeId: null,
+      timer: 0,
+      maxDuration: 0,
+      cooldown: 95,
+      caravanX: stage.hqX - 96,
+      caravanY: stage.hqY + 118,
+      caravanClaimed: false,
+      prodBoostTimer: 0,
+      prodBoostMult: 1,
+    },
+    relocatingFacilityId: null,
 
     facilities: createInitialFacilities(stage),
     nodes: createInitialNodes(stage),
@@ -871,6 +1080,37 @@ export function hydrateStateFromSave(
       state.grid.sectorPaid[secId] = { ...paid };
     }
   }
+  if (save.customPlacements && state.grid.freePlacementUnlocked) {
+    const { hqTileX, hqTileY } = state.grid.origin;
+    for (const [fid, cp] of Object.entries(save.customPlacements)) {
+      const def = getStage1FacilityDef(fid);
+      if (!def) continue;
+      state.grid.customPlacements[def.id] = {
+        facilityId: def.id,
+        tx: hqTileX + cp.dtx,
+        ty: hqTileY + cp.dty,
+        dtx: cp.dtx,
+        dty: cp.dty,
+        w: cp.w || def.tileW || 2,
+        h: cp.h || def.tileH || 2,
+      };
+    }
+  }
+  if (save.eraBossRetreatedEra && save.eraBossRetreatedEra === state.hqLevel) {
+    const bDef = getEraBossForEra(state.hqLevel);
+    if (bDef) {
+      state.eraBoss = {
+        phase: 'retreated',
+        era: state.hqLevel,
+        bossId: bDef.id,
+        warningTimer: 0,
+        approachAngle: 0.45,
+        bossEntityId: null,
+        maxHp: bDef.hp,
+        hp: bDef.hp,
+      };
+    }
+  }
   if (save.primitive) {
     const sp = save.primitive;
     state.primitive.chapter = sp.chapter;
@@ -920,6 +1160,10 @@ export function hydrateStateFromSave(
     if (!saved) continue;
     fs.built = saved.built;
     fs.eraTier = Math.max(def.unlockHqLevel, Math.min(6, saved.eraTier ?? def.unlockHqLevel)) as EraLevel;
+    if (isTowerFacilityId(def.id) && saved.towerBranch) {
+      fs.towerBranch = saved.towerBranch;
+      fs.towerLevel = saved.towerLevel ?? 1;
+    }
     fs.maxHp = getFacilityMaxHp(def, fs.eraTier);
     fs.damaged = Boolean(saved.damaged && saved.built);
     fs.hp = fs.damaged ? 0 : fs.maxHp;
@@ -969,6 +1213,7 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
     facilities[def.id] = {
       built: fs.built,
       ...(fs.eraTier > def.unlockHqLevel ? { eraTier: fs.eraTier } : {}),
+      ...(fs.towerBranch ? { towerBranch: fs.towerBranch, towerLevel: fs.towerLevel } : {}),
       ...(fs.damaged && fs.built ? { damaged: true } : {}),
       paid: { ...fs.paid },
       pendingCash: fs.pendingCash,
@@ -983,6 +1228,17 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
     }
   }
 
+  const customPlacements: Record<string, import('../core/save').SavedCustomPlacement> = {};
+  const { hqTileX, hqTileY } = state.grid.origin;
+  for (const [fid, cp] of Object.entries(state.grid.customPlacements)) {
+    customPlacements[fid] = {
+      dtx: typeof cp.dtx === 'number' ? cp.dtx : cp.tx - hqTileX,
+      dty: typeof cp.dty === 'number' ? cp.dty : cp.ty - hqTileY,
+      w: cp.w,
+      h: cp.h,
+    };
+  }
+
   const crewAssignments: Record<string, string> = {};
   for (const h of state.henchmen) {
     const encoded = serializeCrewAssignment(h.assignment);
@@ -990,6 +1246,11 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
       crewAssignments[h.id] = encoded;
     }
   }
+
+  const bossPendingRetry =
+    state.eraBoss.phase === 'warning' ||
+    state.eraBoss.phase === 'active' ||
+    state.eraBoss.phase === 'retreated';
 
   return {
     schemaVersion: 2,
@@ -1003,11 +1264,13 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
     unlockedTechIds: [...state.unlockedTechIds],
     hqLevel: state.hqLevel,
     hqPaid: { ...state.hqPaid },
+    ...(bossPendingRetry && state.eraBoss.era >= 2 ? { eraBossRetreatedEra: state.eraBoss.era } : {}),
     clearedObstacleIds: state.obstacles.filter((o) => o.cleared).map((o) => o.id),
     ...(state.grid.unlockedSectorIds.length > 0
       ? { unlockedSectorIds: [...state.grid.unlockedSectorIds] }
       : {}),
     ...(Object.keys(sectorPaid).length > 0 ? { sectorPaid } : {}),
+    ...(Object.keys(customPlacements).length > 0 ? { customPlacements } : {}),
     primitive: {
       chapter: state.primitive.chapter,
       tutorialStep: state.primitive.tutorialStep,
@@ -1082,7 +1345,13 @@ export function getPlayerMaxCarry(_state: Readonly<GameState>): number {
 export function getHarvestYieldMultiplier(state: Readonly<GameState>): number {
   const tech = computeTechBonuses(state.unlockedTechIds);
   const doc = computeDoctrineModifiers(state.empire);
-  return getBaseHarvestYieldMultiplier(state.upgrades.carry) * tech.harvestYieldMult * doc.carryCapacityMult;
+  const thawMult = state.worldEvent.activeId === 'thaw_hunt' ? 1.6 : 1.0;
+  return (
+    getBaseHarvestYieldMultiplier(state.upgrades.carry) *
+    tech.harvestYieldMult *
+    doc.carryCapacityMult *
+    thawMult
+  );
 }
 
 function getHousingCrewAuraBonus(state: Readonly<GameState>): number {
@@ -1129,7 +1398,8 @@ export function getFeverGainMultiplier(state: Readonly<GameState>): number {
       ).totemFeverGainBonus;
     }
   }
-  return doc.feverGainMult * (1 + totemBonus);
+  const auroraMult = state.worldEvent.activeId === 'aurora' ? 2.0 : 1.0;
+  return doc.feverGainMult * (1 + totemBonus) * auroraMult;
 }
 
 export function getFortressAutoSpeedMult(state: Readonly<GameState>): number {
@@ -1159,7 +1429,13 @@ export function getPlayerSpeed(state: Readonly<GameState>): number {
   const doc = computeDoctrineModifiers(state.empire);
   const fever = getFeverMultipliers(state.fever, doc.bossTimeIncomeMult);
   const tech = computeTechBonuses(state.unlockedTechIds);
-  return getBasePlayerSpeed(state.upgrades.speed) * fever.speedMult * Math.sqrt(tech.globalAllBonusMult);
+  const thawSpeedMult = state.worldEvent.activeId === 'thaw_hunt' ? 1.15 : 1.0;
+  return (
+    getBasePlayerSpeed(state.upgrades.speed) *
+    fever.speedMult *
+    Math.sqrt(tech.globalAllBonusMult) *
+    thawSpeedMult
+  );
 }
 
 export function getHenchmanSpeed(state: Readonly<GameState>, speedMult = 1): number {
@@ -1264,13 +1540,17 @@ export function getIncomeMultiplier(state: Readonly<GameState>): number {
   const doc = computeDoctrineModifiers(state.empire);
   const fever = getFeverMultipliers(state.fever, doc.bossTimeIncomeMult);
   const era6FeverBoost = state.hqLevel >= 6 && fever.active ? 1.25 : 1;
+  const auroraMult = state.worldEvent.activeId === 'aurora' ? 2.0 : 1.0;
+  const boostMult = state.worldEvent.prodBoostTimer > 0 ? state.worldEvent.prodBoostMult : 1.0;
   return (
     (getBaseIncomeMultiplier(state.upgrades.income, hasVault, hasNeoExchange) + extraGlobalBonus) *
     tech.shopIncomeMult *
     doc.shopIncomeMult *
     fever.incomeMult *
     era6FeverBoost *
-    tech.globalAllBonusMult
+    tech.globalAllBonusMult *
+    auroraMult *
+    boostMult
   );
 }
 
@@ -1353,6 +1633,9 @@ export function getEraRequirements(state: Readonly<GameState>): EraRequirementSt
 }
 
 export function isHqUpgradeReadyToShow(state: Readonly<GameState>): boolean {
+  if (state.eraBoss.phase !== 'idle') {
+    return false;
+  }
   if (state.hqLevel === 1) {
     return checkEra2Requirements(state).allMet;
   }
@@ -1506,7 +1789,36 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
     }
   }
 
-  // 1. Active base raid (non-camp raiders)
+  // 1. Era Boss climax encounter (active/warning or retreated retry)
+  if (state.eraBoss.phase === 'warning' || state.eraBoss.phase === 'active') {
+    const bossEntity = state.raiders.find((r) => Boolean(r.eraBossId));
+    const dist = 360;
+    const tx = bossEntity
+      ? bossEntity.x
+      : state.stage.hqX + Math.cos(state.eraBoss.approachAngle) * dist;
+    const ty = bossEntity
+      ? bossEntity.y
+      : state.stage.hqY + Math.sin(state.eraBoss.approachAngle) * dist;
+    return {
+      label:
+        state.eraBoss.phase === 'warning'
+          ? `🚨 時代ボス接近中！(${Math.ceil(state.eraBoss.warningTimer)}s)`
+          : '⚔️ 時代ボスを撃破して新時代へ進め！',
+      targetX: tx,
+      targetY: ty,
+      kind: 'raider',
+    };
+  }
+  if (state.eraBoss.phase === 'retreated') {
+    return {
+      label: '⚔️ HQパッドに立って時代ボスへ再挑戦しよう！',
+      targetX: state.stage.hqPadX,
+      targetY: state.stage.hqPadY,
+      kind: 'hq',
+    };
+  }
+
+  // 1b. Active base raid (non-camp raiders)
   const baseRaiders = state.raiders.filter((r) => r.campId === null);
   if (baseRaiders.length > 0) {
     let best = baseRaiders[0];
@@ -1523,6 +1835,16 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
       targetX: best.x,
       targetY: best.y,
       kind: 'raider',
+    };
+  }
+
+  // 1c. Unclaimed Trading Caravan at HQ Plaza
+  if (state.worldEvent.activeId === 'caravan' && !state.worldEvent.caravanClaimed) {
+    return {
+      label: `${WORLD_EVENTS.caravan.icon} 交易キャラバン到着！近づいて特別報酬を選ぼう`,
+      targetX: state.worldEvent.caravanX,
+      targetY: state.worldEvent.caravanY,
+      kind: 'cash',
     };
   }
 

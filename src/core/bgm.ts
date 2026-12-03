@@ -11,6 +11,7 @@ export type BgmTrackId =
   | 'era6'
   | 'cold_snap'
   | 'raid'
+  | 'era_boss'
   | 'fever'
   | 'victory';
 
@@ -261,6 +262,26 @@ export const BGM_TRACKS: Readonly<Record<BgmTrackId, BgmTrackSpec>> = {
     ],
     drums: [1, 0, 2, 0, 3, 0, 2, 0, 1, 0, 2, 0, 3, 1, 3, 0],
   },
+  era_boss: {
+    id: 'era_boss',
+    titleJa: '時代の試練・大ボス決戦',
+    bpm: 150,
+    leadType: 'sawtooth',
+    bassType: 'square',
+    padType: 'sawtooth',
+    leadGain: 0.088,
+    bassGain: 0.072,
+    padGain: 0.036,
+    melody: [64, 0, 67, 69, 71, 0, 76, 74, 71, 72, 71, 69, 67, 69, 64, 0],
+    bass: [40, 40, 52, 40, 43, 43, 55, 43, 45, 45, 57, 45, 47, 50, 48, 47],
+    chords: [
+      [52, 55, 59],
+      [55, 59, 62],
+      [57, 60, 64],
+      [59, 62, 66],
+    ],
+    drums: [1, 2, 3, 2, 1, 2, 3, 3, 1, 2, 3, 2, 1, 3, 3, 1],
+  },
 };
 
 function midiToHz(midi: number): number {
@@ -278,6 +299,7 @@ export function resolveBgmTrack(
   if (!started) return 'title';
   if (victoryOpen) return 'victory';
   if (state.fever.activeTimer > 0) return 'fever';
+  if (state.eraBoss.phase === 'active' || state.eraBoss.phase === 'warning') return 'era_boss';
   const baseRaidActive =
     state.raiders.some((r) => r.campId === null) || state.raidBannerTimer > 0;
   if (baseRaidActive) return 'raid';

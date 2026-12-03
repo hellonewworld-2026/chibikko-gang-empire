@@ -5,6 +5,7 @@ import {
   getBossStageDef,
   MOBS,
 } from '../data/characters';
+import { getEraBossById } from '../data/eraBosses';
 import { ITEMS, type CarryItemId, type ItemId } from '../data/items';
 import type { Customer, GameState, Henchman, Raider } from '../sim/types';
 import {
@@ -469,25 +470,84 @@ export function drawRaider(
   hqLevel = 1
 ): void {
   const def = ENEMIES[r.archetype];
+  const bossDef = r.eraBossId ? getEraBossById(r.eraBossId) : null;
   const moveRatio = 0.8;
+
+  // Era Boss danger telegraph ring (world-space around telegraph center, rendered beneath sprites)
+  if (bossDef && r.telegraphTimer > 0 && r.telegraphMax > 0) {
+    const progress = Math.max(0, Math.min(1, 1 - r.telegraphTimer / r.telegraphMax));
+    ctx.save();
+    ctx.translate(r.telegraphX, r.telegraphY);
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r.telegraphRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r.telegraphRadius * progress, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = bossDef.telegraphColor;
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r.telegraphRadius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   ctx.save();
   ctx.translate(r.x, r.y);
 
-  // Unmistakable bold crimson ENEMY hazard ring & red floor tint
-  const rx = r.isBoss ? 19 : 14;
-  const ry = r.isBoss ? 8.5 : 6.4;
-  ctx.fillStyle = r.isBoss ? 'rgba(220, 38, 38, 0.36)' : 'rgba(239, 68, 68, 0.28)';
-  ctx.beginPath();
-  ctx.ellipse(0, 3, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = r.isBoss ? '#facc15' : '#ef4444';
-  ctx.lineWidth = r.isBoss ? 2.8 : 2.3;
-  ctx.beginPath();
-  ctx.ellipse(0, 3, rx, ry, 0, 0, Math.PI * 2);
-  ctx.stroke();
+  // Era Boss double golden aura ring OR regular crimson hazard ring
+  if (bossDef) {
+    const pulse = 1 + Math.sin(r.walkPhase * 0.5) * 0.06;
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 27 * pulse, 12.5 * pulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 27 * pulse, 12.5 * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.58)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 34 * pulse, 16 * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else {
+    const rx = r.isBoss ? 19 : 14;
+    const ry = r.isBoss ? 8.5 : 6.4;
+    ctx.fillStyle = r.isBoss ? 'rgba(220, 38, 38, 0.36)' : 'rgba(239, 68, 68, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(0, 3, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = r.isBoss ? '#facc15' : '#ef4444';
+    ctx.lineWidth = r.isBoss ? 2.8 : 2.3;
+    ctx.beginPath();
+    ctx.ellipse(0, 3, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
 
-  const spriteId = resolveEraEnemySpriteId(assets, def.spriteId, hqLevel);
+  // Frost slow debuff aura & ice crystals
+  if (r.slowTimer > 0) {
+    ctx.strokeStyle = '#38bdf8';
+    ctx.fillStyle = 'rgba(125, 211, 252, 0.25)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 3, 21, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    for (let i = 0; i < 3; i++) {
+      const a = i * ((Math.PI * 2) / 3) + 0.4;
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillRect(Math.cos(a) * 14 - 2, -16 + Math.sin(a) * 6 - 2, 4, 4);
+    }
+  }
+
+  const spriteId = bossDef
+    ? bossDef.spriteId
+    : resolveEraEnemySpriteId(assets, def.spriteId, hqLevel);
   const drew = drawAnimatedCharacterSprite(ctx, assets, spriteId, {
     x: 0,
     y: 2,
@@ -501,12 +561,14 @@ export function drawRaider(
   if (!drew) {
     ctx.fillStyle = def.jacketColor;
     ctx.beginPath();
-    ctx.arc(0, -16, r.isBoss ? 12 : 9, 0, Math.PI * 2);
+    ctx.arc(0, -16, bossDef ? 16 : r.isBoss ? 12 : 9, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Always-visible crimson enemy threat tag + HP bar (zero confusion with blue allies!)
-  const badgeLabel = r.isBoss
+  // Always-visible crimson enemy threat tag + HP bar
+  const badgeLabel = bossDef
+    ? `👑 ${bossDef.nameJa}`
+    : r.isBoss
     ? hqLevel >= 5
       ? '👑 機甲総長'
       : hqLevel >= 4
@@ -519,18 +581,18 @@ export function drawRaider(
     : r.archetype === 'elite_thug'
     ? '💀 強敵'
     : '⚔️ 敵';
-  const barW = r.isBoss ? 44 : 30;
-  const barY = r.isBoss ? -56 : -47;
+  const barW = bossDef ? 56 : r.isBoss ? 44 : 30;
+  const barY = bossDef ? -72 : r.isBoss ? -56 : -47;
 
   ctx.font = '900 9.5px "Noto Sans JP", system-ui, sans-serif';
   const tw = Math.max(barW + 8, ctx.measureText(badgeLabel).width + 10);
-  ctx.fillStyle = r.isBoss ? 'rgba(127, 29, 29, 0.94)' : 'rgba(153, 27, 27, 0.90)';
-  ctx.strokeStyle = r.isBoss ? '#facc15' : '#fca5a5';
+  ctx.fillStyle = bossDef || r.isBoss ? 'rgba(127, 29, 29, 0.94)' : 'rgba(153, 27, 27, 0.90)';
+  ctx.strokeStyle = bossDef || r.isBoss ? '#facc15' : '#fca5a5';
   ctx.lineWidth = 1.3;
   roundRectPath(ctx, -tw / 2, barY - 16, tw, 14.5, 6);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = r.isBoss ? '#fef08a' : '#fee2e2';
+  ctx.fillStyle = bossDef || r.isBoss ? '#fef08a' : '#fee2e2';
   ctx.textAlign = 'center';
   ctx.fillText(badgeLabel, 0, barY - 5.4);
 
@@ -538,9 +600,80 @@ export function drawRaider(
   ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
   roundRectPath(ctx, -barW / 2 - 1, barY - 0.5, barW + 2, 5.5, 2.5);
   ctx.fill();
-  ctx.fillStyle = r.isBoss ? '#f59e0b' : '#ef4444';
+  ctx.fillStyle = bossDef || r.isBoss ? '#f59e0b' : '#ef4444';
   const ratio = Math.max(0, Math.min(1, r.hp / Math.max(1, r.maxHp)));
   ctx.fillRect(-barW / 2, barY + 0.5, barW * ratio, 3.5);
+
+  ctx.restore();
+}
+
+export function drawCaravanWagon(
+  ctx: CanvasRenderingContext2D,
+  state: Readonly<GameState>
+): void {
+  const we = state.worldEvent;
+  if (we.activeId !== 'caravan' || we.caravanClaimed) return;
+
+  const bob = Math.sin(state.time * 3.5) * 1.6;
+  const pulse = 1 + Math.sin(state.time * 5.2) * 0.04;
+  ctx.save();
+  ctx.translate(we.caravanX, we.caravanY);
+
+  // Ground shadow & golden invite aura
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
+  ctx.beginPath();
+  ctx.ellipse(0, 8, 44 * pulse, 20 * pulse, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 4]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Wooden covered merchant wagon
+  ctx.translate(0, bob);
+  ctx.fillStyle = '#92400e';
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 2;
+  roundRectPath(ctx, -28, -14, 56, 18, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Striped canopy
+  ctx.fillStyle = '#fef3c7';
+  roundRectPath(ctx, -26, -34, 52, 22, 10);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#d97706';
+  ctx.fillRect(-14, -33, 8, 19);
+  ctx.fillRect(6, -33, 8, 19);
+
+  // Wheels
+  for (const wx of [-16, 16]) {
+    ctx.fillStyle = '#451a03';
+    ctx.beginPath();
+    ctx.arc(wx, 5, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fde68a';
+    ctx.beginPath();
+    ctx.arc(wx, 5, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Prompt badge
+  const lbl = `🐪 キャラバン（${Math.ceil(we.timer)}s）`;
+  ctx.font = '900 10px "Noto Sans JP", system-ui, sans-serif';
+  const tw = ctx.measureText(lbl).width + 12;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 1.5;
+  roundRectPath(ctx, -tw / 2, -56, tw, 17, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fef08a';
+  ctx.textAlign = 'center';
+  ctx.fillText(lbl, 0, -44);
 
   ctx.restore();
 }

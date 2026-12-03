@@ -1905,6 +1905,111 @@
       "displayWidth": 28,
       "displayHeight": 23,
       "facingDefault": 1
+    },
+    "enemy_era_boss_2": {
+      "id": "enemy_era_boss_2",
+      "path": "enemy/enemy_elite_thug_era2_sheet.png",
+      "category": "enemy",
+      "source": "era_boss_slot_v1",
+      "width": 640,
+      "height": 1536,
+      "anchorX": 0.5,
+      "anchorY": 0.89,
+      "displayWidth": 73,
+      "displayHeight": 87,
+      "facingDefault": 1,
+      "sheet": {
+        "cols": 4,
+        "rows": 8,
+        "frameWidth": 160,
+        "frameHeight": 192,
+        "directions": 8,
+        "framesPerDir": 4
+      }
+    },
+    "enemy_era_boss_3": {
+      "id": "enemy_era_boss_3",
+      "path": "enemy/enemy_elite_thug_era3_sheet.png",
+      "category": "enemy",
+      "source": "era_boss_slot_v1",
+      "width": 640,
+      "height": 1536,
+      "anchorX": 0.5,
+      "anchorY": 0.89,
+      "displayWidth": 73,
+      "displayHeight": 87,
+      "facingDefault": 1,
+      "sheet": {
+        "cols": 4,
+        "rows": 8,
+        "frameWidth": 160,
+        "frameHeight": 192,
+        "directions": 8,
+        "framesPerDir": 4
+      }
+    },
+    "enemy_era_boss_4": {
+      "id": "enemy_era_boss_4",
+      "path": "enemy/enemy_elite_thug_era4_sheet.png",
+      "category": "enemy",
+      "source": "era_boss_slot_v1",
+      "width": 640,
+      "height": 1536,
+      "anchorX": 0.5,
+      "anchorY": 0.89,
+      "displayWidth": 73,
+      "displayHeight": 87,
+      "facingDefault": 1,
+      "sheet": {
+        "cols": 4,
+        "rows": 8,
+        "frameWidth": 160,
+        "frameHeight": 192,
+        "directions": 8,
+        "framesPerDir": 4
+      }
+    },
+    "enemy_era_boss_5": {
+      "id": "enemy_era_boss_5",
+      "path": "enemy/enemy_elite_thug_era5_sheet.png",
+      "category": "enemy",
+      "source": "era_boss_slot_v1",
+      "width": 640,
+      "height": 1536,
+      "anchorX": 0.5,
+      "anchorY": 0.89,
+      "displayWidth": 73,
+      "displayHeight": 87,
+      "facingDefault": 1,
+      "sheet": {
+        "cols": 4,
+        "rows": 8,
+        "frameWidth": 160,
+        "frameHeight": 192,
+        "directions": 8,
+        "framesPerDir": 4
+      }
+    },
+    "enemy_era_boss_6": {
+      "id": "enemy_era_boss_6",
+      "path": "enemy/enemy_elite_thug_era6_sheet.png",
+      "category": "enemy",
+      "source": "era_boss_slot_v1",
+      "width": 640,
+      "height": 1536,
+      "anchorX": 0.5,
+      "anchorY": 0.89,
+      "displayWidth": 73,
+      "displayHeight": 87,
+      "facingDefault": 1,
+      "sheet": {
+        "cols": 4,
+        "rows": 8,
+        "frameWidth": 160,
+        "frameHeight": 192,
+        "directions": 8,
+        "framesPerDir": 4
+      }
     }
   }
 }
