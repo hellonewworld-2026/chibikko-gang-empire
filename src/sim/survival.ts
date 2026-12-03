@@ -142,7 +142,7 @@ export function updatePlayerSurvival(state: GameState, dt: number): SurvivalTick
     p.warmth = Math.min(100, p.warmth + recoverRate * dt);
     p.coldFactor += (0 - p.coldFactor) * Math.min(1, dt * 4);
 
-    if (p.warmth >= 45 && p.hp < maxHp) {
+    if (p.hp > 0 && p.warmth >= 45 && p.hp < maxHp) {
       const hpHeal =
         (BASE_HP_RECOVER_PER_SEC * (nearCampfire ? 1.8 : 1.0) * tech.campfireHealMult) +
         doc.auraHpRegenPerSec;
@@ -150,10 +150,12 @@ export function updatePlayerSurvival(state: GameState, dt: number): SurvivalTick
     }
   } else {
     const blizzardMult = state.blizzardActiveTimer > 0 ? 1.75 : 1.0;
+    const auroraColdMult = state.worldEvent.activeId === 'aurora' ? 0.5 : 1.0;
     const drain =
       zone.coldDrainPerSec *
       state.dayNight.coldMult *
       blizzardMult *
+      auroraColdMult *
       (1 - coldResist);
     const netDrain = Math.max(0.4, drain - doc.auraWarmthRegenPerSec * 0.45);
     p.warmth = Math.max(0, p.warmth - netDrain * dt);
@@ -165,7 +167,7 @@ export function updatePlayerSurvival(state: GameState, dt: number): SurvivalTick
       frostbiting = true;
       const frostDrain = FROSTBITE_HP_DRAIN_PER_SEC * (1 + (zone.id - 1) * 0.25) * (1 - coldResist * 0.5);
       p.hp = Math.max(0, p.hp - frostDrain * dt);
-    } else if (doc.auraHpRegenPerSec > 0 && p.hp < maxHp) {
+    } else if (p.hp > 0 && doc.auraHpRegenPerSec > 0 && p.hp < maxHp) {
       p.hp = Math.min(maxHp, p.hp + doc.auraHpRegenPerSec * 0.5 * dt);
     }
   }
@@ -179,22 +181,26 @@ export function updatePlayerSurvival(state: GameState, dt: number): SurvivalTick
     faintCause = frostbiting || p.warmth <= 5 ? 'cold' : 'combat';
     p.carriedStack.length = 0;
 
-    // Modest, fair knockdown penalty: lose 12% of excess resources (never below safe floor)
-    const keys = Object.keys(state.inventory) as Array<import('../data/items').ItemId>;
-    for (const k of keys) {
-      const cur = state.inventory[k] ?? 0;
-      const floor = FAINT_SAFE_FLOOR[k] ?? 0;
-      const reducible = Math.max(0, cur - floor);
-      if (reducible <= 0) continue;
-      const rawLoss = Math.floor(cur * FAINT_PENALTY_RATIO);
-      const cap = k === 'cash' ? 1200 : 80;
-      const loss = Math.min(reducible, Math.min(cap, rawLoss));
-      if (loss > 0) {
-        state.inventory[k] = cur - loss;
-        if (k === 'cash') {
-          droppedCash += loss;
-        } else {
-          droppedCount += loss;
+    // Era Boss challenge is zero-loss (player keeps all materials & progress, retries cleanly from HQ pad)
+    const skipFaintPenalty = state.eraBoss.phase === 'active';
+    if (!skipFaintPenalty) {
+      // Modest, fair knockdown penalty: lose 12% of excess resources (never below safe floor)
+      const keys = Object.keys(state.inventory) as Array<import('../data/items').ItemId>;
+      for (const k of keys) {
+        const cur = state.inventory[k] ?? 0;
+        const floor = FAINT_SAFE_FLOOR[k] ?? 0;
+        const reducible = Math.max(0, cur - floor);
+        if (reducible <= 0) continue;
+        const rawLoss = Math.floor(cur * FAINT_PENALTY_RATIO);
+        const cap = k === 'cash' ? 1200 : 80;
+        const loss = Math.min(reducible, Math.min(cap, rawLoss));
+        if (loss > 0) {
+          state.inventory[k] = cur - loss;
+          if (k === 'cash') {
+            droppedCash += loss;
+          } else {
+            droppedCount += loss;
+          }
         }
       }
     }

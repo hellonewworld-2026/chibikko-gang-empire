@@ -188,8 +188,9 @@ describe('Fortress Progressive Automation & Loop Resilience', () => {
     expect(state.facilities.scrap_recycler.pendingScrap).toBe(0);
   });
 
-  it('Era 6 Crown Monument pad completion triggers onVictory once Era 6 milestones are met instead of incrementing past Era 6', async () => {
+  it('Era 6 Crown Monument pad completion summons Era 6 Final Boss and triggers onVictory once defeated', async () => {
     const { isHqUpgradeReadyToShow } = await import('./state');
+    const { onEraBossDefeated, updateEraBoss } = await import('./eraBoss');
     const { getTechsByEra } = await import('../data/techTree');
     const state = createInitialState();
     state.hqLevel = 6;
@@ -213,14 +214,27 @@ describe('Fortress Progressive Automation & Loop Resilience', () => {
     expect(isHqUpgradeReadyToShow(state)).toBe(true);
 
     let victoryCalls = 0;
+    const cb = {
+      onVictory: () => {
+        victoryCalls += 1;
+      },
+    };
     for (let i = 0; i < 600; i++) {
-      updateSimulation(state, { x: 0, y: 0 }, 1 / 60, {
-        onVictory: () => {
-          victoryCalls += 1;
-        },
-      });
-      if (state.victoryShown) break;
+      updateSimulation(state, { x: 0, y: 0 }, 1 / 60, cb);
+      if (state.eraBoss.phase === 'warning') break;
     }
+
+    expect(state.eraBoss.phase).toBe('warning');
+    expect(state.eraBoss.bossId).toBe('era_boss_6');
+    expect(state.victoryShown).toBe(false);
+
+    updateEraBoss(state, 10.5, cb);
+    expect(state.eraBoss.phase).toBe('active');
+    const finalBoss = state.raiders.find((r) => r.eraBossId === 'era_boss_6')!;
+    expect(finalBoss).toBeDefined();
+
+    state.raiders = state.raiders.filter((r) => r.id !== finalBoss.id);
+    onEraBossDefeated(state, finalBoss, cb);
 
     expect(state.hqLevel).toBe(6);
     expect(state.victoryShown).toBe(true);

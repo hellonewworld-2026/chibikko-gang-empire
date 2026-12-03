@@ -8,6 +8,7 @@ import {
 import { getItemDef, type CarryItemId, type ItemCostMap, type ItemId } from '../data/items';
 import { getStage1HqDef } from '../data/stages/stage1_snowlot';
 import type { FacilityDef } from '../data/stages/types';
+import { computeEffectiveTowerStats, TOWER_BRANCH_META } from '../data/towers';
 import { getFacilityWorldPos } from '../sim/facilityPos';
 import {
   getEffectiveSectorCost,
@@ -124,6 +125,20 @@ export function drawConstructionPads(
         'hq'
       );
     }
+  } else if (state.eraBoss.phase === 'retreated') {
+    const remEmpty = {};
+    drawSinglePad(
+      ctx,
+      state,
+      state.stage.hqPadX,
+      state.stage.hqPadY,
+      '⚔️ 時代ボスへ再挑戦',
+      remEmpty,
+      1,
+      pulse,
+      '#ef4444',
+      'hq'
+    );
   } else if (isHqUpgradeReadyToShow(state)) {
     // HQ Era Upgrade Pad (Era 1..5 -> Next Era; Era 6 -> Crown Monument Victory!)
     const hqDef = getStage1HqDef(state.hqLevel);
@@ -604,6 +619,10 @@ export function drawFacilityBuilding(
   const pos = getFacilityWorldPos(state, def);
   const hasOperator = isFacilityOperated(state, def.id);
   const tierStats = getFacilityTierStats(def, fs.eraTier, hasOperator);
+  const effectiveTower =
+    def.kind === 'turret'
+      ? computeEffectiveTowerStats(tierStats, fs.towerBranch, fs.towerLevel)
+      : null;
   const time = state.time;
   const pop = 1 + Math.sin(fs.buildPopAnim * Math.PI) * 0.22;
 
@@ -611,14 +630,16 @@ export function drawFacilityBuilding(
   ctx.translate(pos.x, pos.y);
 
   // Subtle Tower-Defense turret coverage ring during incoming/active raids or selection
-  if (def.kind === 'turret' && !fs.damaged && (showTurretRange || isSelected) && tierStats.range > 0) {
+  if (def.kind === 'turret' && !fs.damaged && (showTurretRange || isSelected) && effectiveTower && effectiveTower.range > 0) {
+    const branchColor = fs.towerBranch ? TOWER_BRANCH_META[fs.towerBranch].color : '#38bdf8';
     ctx.save();
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.06)';
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.34)';
+    ctx.fillStyle = fs.towerBranch === 'frost' ? 'rgba(56, 189, 248, 0.08)' : fs.towerBranch === 'sniper' ? 'rgba(244, 63, 94, 0.06)' : fs.towerBranch === 'rapid' ? 'rgba(250, 204, 21, 0.06)' : 'rgba(56, 189, 248, 0.06)';
+    ctx.strokeStyle = branchColor;
+    ctx.globalAlpha = 0.45;
     ctx.lineWidth = 1.6;
     ctx.setLineDash([6, 6]);
     ctx.beginPath();
-    ctx.arc(0, 0, tierStats.range, 0, Math.PI * 2);
+    ctx.arc(0, 0, effectiveTower.range, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
@@ -716,6 +737,68 @@ export function drawFacilityBuilding(
   }
 
   ctx.globalAlpha = prevAlpha;
+
+  // Rotating turret module overlay & branch badge (zero ctx.filter)
+  if (def.kind === 'turret' && !fs.damaged) {
+    const branch = fs.towerBranch;
+    const branchMeta = branch ? TOWER_BRANCH_META[branch] : null;
+    ctx.save();
+    ctx.translate(0, -34);
+    ctx.rotate(fs.turretAngle);
+    if (branch === 'rapid') {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, -6, 24, 4);
+      ctx.fillRect(0, 2, 24, 4);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(6, -5, 18, 2.5);
+      ctx.fillRect(6, 2.5, 18, 2.5);
+    } else if (branch === 'frost') {
+      ctx.fillStyle = '#0284c7';
+      ctx.strokeStyle = '#bae6fd';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -6);
+      ctx.lineTo(24, 0);
+      ctx.lineTo(0, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (branch === 'sniper') {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, -3.5, 34, 7);
+      ctx.fillStyle = '#f43f5e';
+      ctx.fillRect(10, -1.5, 24, 3);
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(34, 0);
+      ctx.lineTo(84, 0);
+      ctx.stroke();
+    }
+    if (fs.muzzleFlashTimer > 0) {
+      const mColor = branch === 'frost' ? '#7dd3fc' : branch === 'sniper' ? '#fda4af' : '#fef08a';
+      ctx.fillStyle = mColor;
+      ctx.beginPath();
+      ctx.arc(branch === 'sniper' ? 36 : 26, 0, 7 * (fs.muzzleFlashTimer / 0.22), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    if (branchMeta) {
+      const tLbl = `${branchMeta.icon}Lv${fs.towerLevel}`;
+      ctx.font = '900 9px "Noto Sans JP", system-ui, sans-serif';
+      const ttw = ctx.measureText(tLbl).width + 8;
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = branchMeta.color;
+      ctx.lineWidth = 1.4;
+      roundRectPath(ctx, -ttw / 2, -74, ttw, 14, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = branchMeta.color;
+      ctx.textAlign = 'center';
+      ctx.fillText(tLbl, 0, -64);
+    }
+  }
 
   // Era Evolution Tier badge (★E2..E6) when upgraded beyond base unlock Era
   if (fs.eraTier > def.unlockHqLevel && !fs.damaged) {

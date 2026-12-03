@@ -3,6 +3,8 @@ import type { MoveVector } from '../core/input';
 import type { SavedEmpirePerk } from '../core/save';
 import type { AllyId, EnemyArchetype, MobArchetype } from '../data/characters';
 import type { DoctrinePerkTier, EmpirePath } from '../data/doctrines';
+import type { EraBossId } from '../data/eraBosses';
+import type { WorldEventId } from '../data/events';
 import type { CarryItemId, ItemId, ItemInventory } from '../data/items';
 import type {
   EraLevel,
@@ -13,6 +15,7 @@ import type {
 } from '../data/stages/types';
 import type { TechId } from '../data/techTree';
 import type { ToolTier } from '../data/tools';
+import type { TowerBranch, TowerLevel } from '../data/towers';
 import type { UpgradeLevels } from '../data/upgrades';
 import type { TerritoryGridState } from './grid';
 import type { PrimitiveProgressState } from './primitive';
@@ -21,6 +24,9 @@ export interface FacilityState {
   id: FacilityId;
   built: boolean;
   eraTier: EraLevel;
+  towerBranch: TowerBranch | null;
+  towerLevel: TowerLevel;
+  muzzleFlashTimer: number;
   paid: Partial<Record<ItemId, number>>;
   hp: number;
   maxHp: number;
@@ -143,6 +149,10 @@ export interface Projectile {
   color: string;
   radius: number;
   life: number;
+  branch?: TowerBranch | null;
+  splashRadius?: number;
+  slowRatio?: number;
+  slowDuration?: number;
 }
 
 export interface Customer {
@@ -234,6 +244,17 @@ export interface Raider {
   fleeing: boolean;
   hatColor: string;
   isBoss: boolean;
+  eraBossId?: EraBossId;
+  isEraBossEscort?: boolean;
+  slowTimer: number;
+  slowRatio: number;
+  abilityCooldown: number;
+  telegraphTimer: number;
+  telegraphMax: number;
+  telegraphX: number;
+  telegraphY: number;
+  telegraphRadius: number;
+  phase2Triggered?: boolean;
 }
 
 export type WildlifeSpecies = 'rabbit' | 'boar' | 'wolf' | 'mammoth';
@@ -330,11 +351,37 @@ export interface ObjectiveHint {
   kind: 'build' | 'hq' | 'wood' | 'cash' | 'raider' | 'obstacle' | 'tech' | 'done';
 }
 
+export type EraBossPhase = 'idle' | 'warning' | 'active' | 'retreated';
+
+export interface EraBossState {
+  phase: EraBossPhase;
+  era: EraLevel;
+  bossId: EraBossId | null;
+  warningTimer: number;
+  approachAngle: number;
+  bossEntityId: number | null;
+  maxHp: number;
+  hp: number;
+}
+
+export interface WorldEventState {
+  activeId: WorldEventId | null;
+  timer: number;
+  maxDuration: number;
+  cooldown: number;
+  caravanX: number;
+  caravanY: number;
+  caravanClaimed: boolean;
+  prodBoostTimer: number;
+  prodBoostMult: number;
+}
+
 export interface SimCallbacks {
   onSfx?: (id: SfxId, comboStep?: number) => void;
   onSave?: (state: GameState) => void;
   onVictory?: (state: GameState) => void;
   onDoctrinePrompt?: (tier: DoctrinePerkTier, state: GameState) => void;
+  onCaravanInteract?: (state: GameState) => void;
 }
 
 export interface GameState {
@@ -357,6 +404,9 @@ export interface GameState {
   empire: EmpireState;
   fever: FeverState;
   dayNight: DayNightState;
+  eraBoss: EraBossState;
+  worldEvent: WorldEventState;
+  relocatingFacilityId: FacilityId | null;
 
   facilities: Record<FacilityId, FacilityState>;
   nodes: ResourceNodeState[];

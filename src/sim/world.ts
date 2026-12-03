@@ -16,6 +16,7 @@ import {
   getBaseHarvestCooldown,
   getBasePlayerAttackCooldown,
 } from '../data/upgrades';
+import { computeEffectiveTowerStats } from '../data/towers';
 import { updateDayNight } from './dayNight';
 import {
   spawnCelebrationConfetti,
@@ -24,6 +25,7 @@ import {
   spawnParticles,
 } from './effects';
 import { addEmpireScore, computeDoctrineModifiers } from './empire';
+import { onEraBossDefeated, onPlayerFaintDuringEraBoss, retryRetreatedEraBoss, triggerEraBossOrAdvance, updateEraBoss } from './eraBoss';
 import { getFacilityWorldPos } from './facilityPos';
 import { FEVER_DURATION, getFeverMultipliers, registerFeverAction, updateFever } from './fever';
 import {
@@ -87,6 +89,7 @@ import type {
   WildAnimal,
 } from './types';
 import { damageWildAnimal, updateWildlife } from './wildlife';
+import { updateWorldEvents } from './worldEvents';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -133,6 +136,7 @@ export function updateSimulation(
   if (state.raidBannerTimer > 0) state.raidBannerTimer = Math.max(0, state.raidBannerTimer - clampedDt);
 
   updateWeather(state, clampedDt);
+  updateWorldEvents(state, clampedDt, cb);
   updatePrimitiveEra(state, clampedDt, cb);
   updatePlayer(state, move, clampedDt, cb);
   updateResourceNodesAndObstacles(state, clampedDt);
@@ -142,6 +146,7 @@ export function updateSimulation(
   updateHenchmen(state, clampedDt, cb);
   applyMoveAngles(state.henchmen, henchPrev, clampedDt);
   const raiderPrev = snapshotPositions(state.raiders);
+  updateEraBoss(state, clampedDt, cb);
   updateRivalCampsAndRaids(state, clampedDt, cb);
   applyMoveAngles(
     state.raiders.filter((r) => Math.hypot(r.knockbackX, r.knockbackY) <= 4),
@@ -295,7 +300,7 @@ function updateWeather(state: GameState, dt: number): void {
   if (state.hqLevel >= 2 && state.hqLevel < 6) {
     if (state.blizzardActiveTimer > 0) {
       state.blizzardActiveTimer = Math.max(0, state.blizzardActiveTimer - dt);
-    } else {
+    } else if (state.worldEvent.activeId === null) {
       state.blizzardTimer -= dt;
       if (state.blizzardTimer <= 0) {
         state.blizzardActiveTimer = 15;
@@ -410,16 +415,20 @@ function updatePlayer(
   }
   if (surv.fainted) {
     cb?.onSfx?.('faint');
-    const lossParts: string[] = [];
-    if (surv.droppedCount > 0) lossParts.push(`資材-${surv.droppedCount}`);
-    if (surv.droppedCash > 0) lossParts.push(`${state.hqLevel <= 3 ? '🪙' : '💵'}-${surv.droppedCash}`);
-    const lossSuffix = lossParts.length > 0 ? `（${lossParts.join(' / ')}）` : '';
-    const msg =
-      surv.faintCause === 'cold'
-        ? `🥶 寒さで力尽き本部へ緊急搬送…${lossSuffix}`
-        : `💫 敵にやられて本部へ撤退…${lossSuffix}`;
-    spawnFloatingText(state, stage.playerSpawnX, stage.playerSpawnY - 62, msg, '#fca5a5', 1.18);
-    cb?.onSave?.(state);
+    if (state.eraBoss.phase === 'active') {
+      onPlayerFaintDuringEraBoss(state, cb);
+    } else {
+      const lossParts: string[] = [];
+      if (surv.droppedCount > 0) lossParts.push(`資材-${surv.droppedCount}`);
+      if (surv.droppedCash > 0) lossParts.push(`${state.hqLevel <= 3 ? '🪙' : '💵'}-${surv.droppedCash}`);
+      const lossSuffix = lossParts.length > 0 ? `（${lossParts.join(' / ')}）` : '';
+      const msg =
+        surv.faintCause === 'cold'
+          ? `🥶 寒さで力尽き本部へ緊急搬送…${lossSuffix}`
+          : `💫 敵にやられて本部へ撤退…${lossSuffix}`;
+      spawnFloatingText(state, stage.playerSpawnX, stage.playerSpawnY - 62, msg, '#fca5a5', 1.18);
+      cb?.onSave?.(state);
+    }
   }
 
   const coldSlowdown = 1 - p.coldFactor * 0.22;
@@ -837,67 +846,19 @@ function updatePlayer(
     }
   }
 
-  // 5. Auto-pay HQ Era Upgrade Pad (Era 1..5 -> Next Era; Era 6 -> Crown Monument Victory!)
-  if (p.payCooldown <= 0 && isHqUpgradeReadyToShow(state)) {
+  // 5. Auto-pay HQ Era Upgrade Pad (Era 1..5 -> Era Boss / Next Era; Era 6 -> Era Boss 6 -> Crown Monument Victory!)
+  if (p.payCooldown <= 0 && state.eraBoss.phase === 'retreated') {
+    if (Math.hypot(p.x - stage.hqPadX, p.y - stage.hqPadY) < stage.hqPadRadius) {
+      if (retryRetreatedEraBoss(state, cb)) {
+        p.payCooldown = 0.6;
+      }
+    }
+  } else if (p.payCooldown <= 0 && isHqUpgradeReadyToShow(state)) {
     if (Math.hypot(p.x - stage.hqPadX, p.y - stage.hqPadY) < stage.hqPadRadius) {
       const hqDef = getStage1HqDef(state.hqLevel);
       if (payTowardsPad(state, hqDef.upgradeCost, state.hqPaid, stage.hqPadX, stage.hqPadY, cb)) {
         if (isCostSatisfied(hqDef.upgradeCost, state.hqPaid)) {
-          state.hqPaid = {};
-          state.hqPopAnim = 1;
-          state.groundCacheDirty = true;
-          cb?.onSfx?.('rankUp');
-          state.screenShake = Math.max(state.screenShake, 10);
-          spawnCelebrationConfetti(state, stage.hqX, stage.hqY - 20, 56);
-
-          if (state.hqLevel >= stage.hqEras.length) {
-            // Completed Era 6 Crown Monument -> Grand 6-Era Victory!
-            spawnFloatingText(
-              state,
-              stage.hqX,
-              stage.hqY - 82,
-              '👑 ネオ帝国王冠モニュメント完成！全6時代完全制覇！',
-              '#fde047',
-              1.45
-            );
-            if (!state.victoryShown) {
-              state.victoryShown = true;
-              cb?.onSave?.(state);
-              cb?.onVictory?.(state);
-            }
-          } else {
-            state.hqLevel = Math.min(6, state.hqLevel + 1) as typeof state.hqLevel;
-            const newDef = getStage1HqDef(state.hqLevel);
-            spawnFloatingText(
-              state,
-              stage.hqX,
-              stage.hqY - 82,
-              newDef.eraHeadline ?? `👑 Era ${newDef.level}「${newDef.eraName}」突入！`,
-              '#fde047',
-              1.42
-            );
-            if (newDef.eraCapabilitySummary) {
-              spawnFloatingText(
-                state,
-                stage.hqX,
-                stage.hqY - 52,
-                `✨ 解禁: ${newDef.eraCapabilitySummary}`,
-                '#7dd3fc',
-                1.08
-              );
-            }
-
-            // Trigger 5-Path Empire Doctrine Choice Modal on Era 2 / 4 / 6
-            if (
-              newDef.triggersDoctrineTier &&
-              !state.empire.chosenPerks.some((perk) => perk.tier === newDef.triggersDoctrineTier)
-            ) {
-              state.empire.pendingDoctrineTier = newDef.triggersDoctrineTier;
-              cb?.onDoctrinePrompt?.(newDef.triggersDoctrineTier, state);
-            }
-
-            cb?.onSave?.(state);
-          }
+          triggerEraBossOrAdvance(state, cb);
         }
       }
     }
@@ -1069,6 +1030,7 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
     const pos = getFacilityWorldPos(state, def);
     if (fs.buildPopAnim > 0) fs.buildPopAnim = Math.max(0, fs.buildPopAnim - dt * 2.5);
     if (fs.flashTimer > 0) fs.flashTimer = Math.max(0, fs.flashTimer - dt * 3);
+    if (fs.muzzleFlashTimer > 0) fs.muzzleFlashTimer = Math.max(0, fs.muzzleFlashTimer - dt);
     if (fs.underAttackTimer > 0) fs.underAttackTimer = Math.max(0, fs.underAttackTimer - dt);
 
     if (fs.damaged) {
@@ -1087,12 +1049,16 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
     const hasOperator = isFacilityOperated(state, def.id);
     const tierStats = getFacilityTierStats(def, fs.eraTier, hasOperator);
     const autoCollectHere = instantAutoCollect || hasOperator;
+    const eventProdMult =
+      (state.worldEvent.activeId === 'aurora' ? 2.0 : 1.0) *
+      (state.worldEvent.prodBoostTimer > 0 ? state.worldEvent.prodBoostMult : 1.0);
 
     if (def.kind === 'shop' || def.kind === 'vault') {
       const rateMult =
         (def.kind === 'shop' ? tech.customerSpawnMult * doc.customerSpeedMult : 1) *
         speedMult *
-        tierStats.operatorCycleMult;
+        tierStats.operatorCycleMult *
+        eventProdMult;
       fs.cycleTimer += dt * rateMult;
       const cycle = tierStats.cycleTime;
       if (fs.cycleTimer >= cycle) {
@@ -1126,7 +1092,7 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
       }
     } else if (def.kind === 'generator') {
       // Unified hearth bonus comes solely from fortressAutoMult (no double-counting!)
-      fs.cycleTimer += dt * speedMult * fortressAutoMult * tierStats.operatorCycleMult;
+      fs.cycleTimer += dt * speedMult * fortressAutoMult * tierStats.operatorCycleMult * eventProdMult;
       const cycle = tierStats.cycleTime;
       if (fs.cycleTimer >= cycle) {
         fs.cycleTimer -= cycle;
@@ -1171,41 +1137,60 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
     } else if (def.kind === 'turret') {
       if (fs.turretCooldown > 0) fs.turretCooldown -= dt;
       if (fs.turretCooldown <= 0 && state.raiders.length > 0) {
-        const range = tierStats.range * doc.turretRangeMult;
+        const effTower = computeEffectiveTowerStats(tierStats, fs.towerBranch, fs.towerLevel);
+        const range = effTower.range * doc.turretRangeMult;
         let target: Raider | null = null;
         let bestScore = Infinity;
         for (const r of state.raiders) {
           const d = Math.hypot(r.x - pos.x, r.y - pos.y);
           if (d >= range) continue;
-          // Prioritize active base raiders over distant camp guards (classic TD target priority)
-          const score = r.campId === null && !r.fleeing ? d * 0.55 : d;
+          // Prioritize active base raiders & era bosses over distant camp guards (classic TD target priority)
+          const score = r.eraBossId ? d * 0.4 : r.campId === null && !r.fleeing ? d * 0.55 : d;
           if (score < bestScore) {
             bestScore = score;
             target = r;
           }
         }
         if (target) {
-          const ang = Math.atan2(target.y - pos.y, target.x - pos.x);
+          const muzzleX = pos.x;
+          const muzzleY = pos.y - 26;
+          const ang = Math.atan2(target.y - 12 - muzzleY, target.x - muzzleX);
           fs.turretAngle = ang;
-          fs.turretCooldown = tierStats.cycleTime;
+          fs.turretCooldown = effTower.cycleTime;
           fs.flashTimer = 0.8;
-          const speed = 500;
+          fs.muzzleFlashTimer = 0.22;
+          const speed = effTower.projectileSpeed;
+          const branchColor = effTower.branchSpec?.color;
           state.projectiles.push({
             id: state.nextEntityId++,
-            x: pos.x + Math.cos(ang) * 20,
-            y: pos.y - 26 + Math.sin(ang) * 14,
+            x: muzzleX + Math.cos(ang) * 20,
+            y: muzzleY + Math.sin(ang) * 14,
             vx: Math.cos(ang) * speed,
             vy: Math.sin(ang) * speed,
             targetId: target.id,
-            damage: Math.round(tierStats.damage * doc.turretDamageMult),
+            damage: Math.round(effTower.damage * doc.turretDamageMult),
             color:
-              def.id === 'laser_turret_north' || fs.eraTier >= 5
+              branchColor ??
+              (def.id === 'laser_turret_north' || fs.eraTier >= 5
                 ? '#a855f7'
                 : def.id === 'turret_west'
                 ? '#38bdf8'
-                : '#f97316',
-            radius: def.id === 'laser_turret_north' || fs.eraTier >= 5 ? 7 : def.id === 'turret_west' ? 6 : 8,
-            life: 1.4,
+                : '#f97316'),
+            radius:
+              fs.towerBranch === 'sniper'
+                ? 8
+                : fs.towerBranch === 'rapid'
+                ? 5
+                : def.id === 'laser_turret_north' || fs.eraTier >= 5
+                ? 7
+                : def.id === 'turret_west'
+                ? 6
+                : 8,
+            life: effTower.branchSpec?.branch === 'sniper' ? 1.8 : 1.4,
+            branch: fs.towerBranch,
+            splashRadius: effTower.splashRadius,
+            slowRatio: effTower.slowRatio,
+            slowDuration: effTower.slowDuration,
           });
           cb?.onSfx?.('shoot');
         }
@@ -1712,37 +1697,7 @@ function updateHenchmen(state: GameState, dt: number, cb?: SimCallbacks): void {
                 h.swingAnim = 1;
                 spawnFlyingItem(state, itemId, h.x, h.y - 22, stage.hqPadX, stage.hqPadY - 8, 0.22);
                 if (isCostSatisfied(hqDef.upgradeCost, state.hqPaid)) {
-                  state.hqPaid = {};
-                  state.hqPopAnim = 1;
-                  state.groundCacheDirty = true;
-                  cb?.onSfx?.('rankUp');
-                  spawnCelebrationConfetti(state, stage.hqX, stage.hqY - 20, 52);
-                  if (state.hqLevel >= stage.hqEras.length) {
-                    if (!state.victoryShown) {
-                      state.victoryShown = true;
-                      cb?.onSave?.(state);
-                      cb?.onVictory?.(state);
-                    }
-                  } else {
-                    state.hqLevel = Math.min(6, state.hqLevel + 1) as typeof state.hqLevel;
-                    const newDef = getStage1HqDef(state.hqLevel);
-                    spawnFloatingText(
-                      state,
-                      stage.hqX,
-                      stage.hqY - 82,
-                      newDef.eraHeadline ?? `👑 Era ${newDef.level}「${newDef.eraName}」突入！`,
-                      '#fde047',
-                      1.4
-                    );
-                    if (
-                      newDef.triggersDoctrineTier &&
-                      !state.empire.chosenPerks.some((perk) => perk.tier === newDef.triggersDoctrineTier)
-                    ) {
-                      state.empire.pendingDoctrineTier = newDef.triggersDoctrineTier;
-                      cb?.onDoctrinePrompt?.(newDef.triggersDoctrineTier, state);
-                    }
-                    cb?.onSave?.(state);
-                  }
+                  triggerEraBossOrAdvance(state, cb);
                 }
                 break;
               }
@@ -2050,10 +2005,10 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
     }
   }
 
-  // 2. Periodic Tower-Defense Base Raids (Era 1 Ch 3+ or Era 2+, accessible pacing with 10s telegraph)
+  // 2. Periodic Tower-Defense Base Raids (Era 1 Ch 3+ or Era 2+, paused during Era Boss encounter)
   const baseRaiders = state.raiders.filter((r) => r.campId === null);
   const raidsAllowed = state.hqLevel >= 2 || state.primitive.chapter >= 3;
-  if (raidsAllowed && baseRaiders.length === 0) {
+  if (raidsAllowed && baseRaiders.length === 0 && state.eraBoss.phase === 'idle') {
     if (state.raidWave > state.primitive.raidsRepelled && state.hqLevel === 1) {
       state.primitive.raidsRepelled = state.raidWave;
     }
@@ -2099,11 +2054,15 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
     }
   }
 
-  // 3. Update all raiders (camp guards + base raiders)
+  // 3. Update all raiders (camp guards + base raiders + Era Bosses)
   for (let i = state.raiders.length - 1; i >= 0; i--) {
     const r = state.raiders[i];
     if (r.hitFlash > 0) r.hitFlash = Math.max(0, r.hitFlash - dt * 5);
     if (r.attackCooldown > 0) r.attackCooldown -= dt;
+    if (r.slowTimer > 0) {
+      r.slowTimer = Math.max(0, r.slowTimer - dt);
+      if (r.slowTimer <= 0) r.slowRatio = 0;
+    }
     r.facingVisual += (r.facing - r.facingVisual) * Math.min(1, dt * 14);
 
     if (Math.hypot(r.knockbackX, r.knockbackY) > 4) {
@@ -2114,6 +2073,8 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
       continue;
     }
 
+    const effSpeed = r.speed * (r.slowTimer > 0 ? Math.max(0.25, 1 - r.slowRatio) : 1);
+    const moveSpeed = r.eraBossId && r.telegraphTimer > 0 ? effSpeed * 0.22 : effSpeed;
     const distPlayer = Math.hypot(state.player.x - r.x, state.player.y - r.y);
 
     if (r.campId !== null) {
@@ -2139,8 +2100,8 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
         } else if (Math.hypot(r.x - r.homeX, r.y - r.homeY) < guardR) {
           const dx = state.player.x - r.x;
           const dy = state.player.y - r.y;
-          r.x += (dx / distPlayer) * r.speed * dt;
-          r.y += (dy / distPlayer) * r.speed * dt;
+          r.x += (dx / distPlayer) * effSpeed * dt;
+          r.y += (dy / distPlayer) * effSpeed * dt;
           r.facing = dx >= 0 ? 1 : -1;
           r.walkPhase += dt * 10;
         }
@@ -2149,8 +2110,8 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
         const dy = r.homeY - r.y;
         const dHome = Math.hypot(dx, dy);
         if (dHome > 18) {
-          r.x += (dx / dHome) * (r.speed * 0.7) * dt;
-          r.y += (dy / dHome) * (r.speed * 0.7) * dt;
+          r.x += (dx / dHome) * (effSpeed * 0.7) * dt;
+          r.y += (dy / dHome) * (effSpeed * 0.7) * dt;
           r.facing = dx >= 0 ? 1 : -1;
           r.walkPhase += dt * 7;
         }
@@ -2158,11 +2119,11 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
       continue;
     }
 
-    // Base raider AI: fight player if close, else march on & damage intact built facilities
+    // Base raider / Era Boss AI: fight player if close, else march on intact built facilities
     if (!r.fleeing && distPlayer <= r.attackRange + 8) {
       if (r.attackCooldown <= 0) {
         r.attackCooldown = r.attackInterval;
-        const dmg = applyDamageToPlayer(state, Math.round(r.attackDamage * 0.8));
+        const dmg = applyDamageToPlayer(state, Math.round(r.attackDamage * (r.eraBossId ? 1.0 : 0.8)));
         if (dmg > 0) {
           cb?.onSfx?.('bonk');
           spawnFloatingText(state, state.player.x, state.player.y - 44, `-${dmg} HP`, '#ef4444', 0.96);
@@ -2171,10 +2132,10 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
       continue;
     }
 
-    if (r.fleeing) {
+    if (r.fleeing && !r.eraBossId) {
       const ang = Math.atan2(r.y - stage.hqY, r.x - stage.hqX);
-      r.x += Math.cos(ang) * (r.speed * 1.15) * dt;
-      r.y += Math.sin(ang) * (r.speed * 1.15) * dt;
+      r.x += Math.cos(ang) * (effSpeed * 1.15) * dt;
+      r.y += Math.sin(ang) * (effSpeed * 1.15) * dt;
       r.facing = Math.cos(ang) >= 0 ? 1 : -1;
       r.walkPhase += dt * 11;
       if (r.x < 80 || r.x > stage.worldWidth - 80 || r.y < 80 || r.y > stage.worldHeight - 80) {
@@ -2209,13 +2170,13 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
     }
 
     const targetPos = targetFac ? getFacilityWorldPos(state, targetFac) : null;
-    const tx = targetPos ? targetPos.x : stage.hqX;
-    const ty = targetPos ? targetPos.y : stage.hqY;
+    const tx = r.eraBossId && distPlayer < 260 ? state.player.x : targetPos ? targetPos.x : stage.hqX;
+    const ty = r.eraBossId && distPlayer < 260 ? state.player.y : targetPos ? targetPos.y : stage.hqY;
     const dx = tx - r.x;
     const dy = ty - r.y;
     const d = Math.hypot(dx, dy);
     if (d < 44) {
-      if (targetFac && targetPos) {
+      if (targetFac && targetPos && !(r.eraBossId && distPlayer < 260)) {
         const fs = state.facilities[targetFac.id];
         fs.underAttackTimer = 4.5;
         if (r.attackCooldown <= 0) {
@@ -2250,16 +2211,20 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
             );
             cb?.onSfx?.('bonk');
             cb?.onSave?.(state);
-            // Raider retreats after breaking one facility so one missed wave never wipes the entire town
-            r.fleeing = true;
+            // Raider retreats after breaking one facility so one missed wave never wipes the entire town (Era Boss stays)
+            if (!r.eraBossId) {
+              r.fleeing = true;
+            } else {
+              r.targetFacilityId = null;
+            }
           }
         }
-      } else {
+      } else if (!r.eraBossId) {
         r.fleeing = true;
       }
-    } else {
-      r.x += (dx / d) * r.speed * dt;
-      r.y += (dy / d) * r.speed * dt;
+    } else if (d > 1) {
+      r.x += (dx / d) * moveSpeed * dt;
+      r.y += (dy / d) * moveSpeed * dt;
       r.facing = dx >= 0 ? 1 : -1;
       r.walkPhase += dt * 10;
     }
@@ -2277,7 +2242,7 @@ function damageRaider(
   raider.hp -= damage;
   raider.hitFlash = 1;
   const ang = Math.atan2(raider.y - sourceY, raider.x - sourceX);
-  const kb = raider.isBoss ? 140 : 240;
+  const kb = raider.eraBossId ? 48 : raider.isBoss ? 140 : 240;
   raider.knockbackX = Math.cos(ang) * kb;
   raider.knockbackY = Math.sin(ang) * kb;
 
@@ -2287,6 +2252,12 @@ function damageRaider(
   if (raider.hp <= 0) {
     const idx = state.raiders.indexOf(raider);
     if (idx >= 0) state.raiders.splice(idx, 1);
+
+    if (raider.eraBossId) {
+      onEraBossDefeated(state, raider, cb);
+      return;
+    }
+
     const def = ENEMIES[raider.archetype];
     const doc = computeDoctrineModifiers(state.empire);
     const isEra1 = state.hqLevel === 1;
@@ -2382,15 +2353,41 @@ function updateProjectiles(state: GameState, dt: number, cb?: SimCallbacks): voi
     pr.x += pr.vx * dt;
     pr.y += pr.vy * dt;
 
-    let hit = false;
+    let hitRaider: Raider | null = null;
     for (const r of state.raiders) {
-      if (Math.hypot(r.x - pr.x, r.y - pr.y) < 26) {
-        damageRaider(state, r, pr.damage, pr.x, pr.y, cb);
-        hit = true;
+      const hitRadius = r.eraBossId ? 34 : 26;
+      if (Math.hypot(r.x - pr.x, r.y - 12 - pr.y) < hitRadius) {
+        hitRaider = r;
         break;
       }
     }
-    if (hit || pr.life <= 0) {
+
+    if (hitRaider) {
+      damageRaider(state, hitRaider, pr.damage, pr.x, pr.y, cb);
+      if (pr.branch === 'frost' && (pr.splashRadius ?? 0) > 0) {
+        const splashR = pr.splashRadius ?? 75;
+        const slowDur = pr.slowDuration ?? 2.5;
+        const slowRatio = pr.slowRatio ?? 0.4;
+        if (state.raiders.includes(hitRaider)) {
+          hitRaider.slowTimer = Math.max(hitRaider.slowTimer, slowDur);
+          hitRaider.slowRatio = Math.max(hitRaider.slowRatio, slowRatio);
+        }
+        const splashTargets = [...state.raiders];
+        for (const other of splashTargets) {
+          if (other === hitRaider || !state.raiders.includes(other)) continue;
+          if (Math.hypot(other.x - pr.x, other.y - pr.y) <= splashR) {
+            other.slowTimer = Math.max(other.slowTimer, slowDur);
+            other.slowRatio = Math.max(other.slowRatio, slowRatio);
+            damageRaider(state, other, Math.max(2, Math.round(pr.damage * 0.5)), pr.x, pr.y, cb);
+          }
+        }
+        spawnParticles(state, pr.x, pr.y - 10, '#7dd3fc', 10, 'star', 145);
+      } else if (pr.branch === 'sniper') {
+        spawnParticles(state, pr.x, pr.y - 12, '#f43f5e', 8, 'star', 165);
+      }
+    }
+
+    if (hitRaider || pr.life <= 0) {
       state.projectiles.splice(i, 1);
     }
   }

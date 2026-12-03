@@ -118,9 +118,9 @@ describe('BGM Track Resolution & Specs', () => {
     expect(resolveBgmTrack(false, state, false)).toBe('title');
   });
 
-  it('defines valid 16-step musical specs for all 11 tracks', () => {
+  it('defines valid 16-step musical specs for all 12 tracks (including era_boss)', () => {
     const ids = Object.keys(BGM_TRACKS) as BgmTrackId[];
-    expect(ids).toHaveLength(11);
+    expect(ids).toHaveLength(12);
     for (const id of ids) {
       const spec = BGM_TRACKS[id];
       expect(spec.titleJa.length).toBeGreaterThan(2);
@@ -130,6 +130,11 @@ describe('BGM Track Resolution & Specs', () => {
       expect(spec.drums).toHaveLength(16);
       expect(spec.chords).toHaveLength(4);
     }
+
+    const bossState = createInitialState();
+    bossState.hqLevel = 3;
+    bossState.eraBoss.phase = 'active';
+    expect(resolveBgmTrack(true, bossState, false)).toBe('era_boss');
   });
 
   it('starts playing BGM automatically after async AudioContext.resume() resolves', async () => {

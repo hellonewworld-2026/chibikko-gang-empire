@@ -2,6 +2,7 @@ import type { EmpirePath } from '../data/doctrines';
 import type { CarryItemId, ItemId } from '../data/items';
 import type { EraLevel, FacilityId } from '../data/stages/types';
 import type { TechId } from '../data/techTree';
+import type { TowerBranch, TowerLevel } from '../data/towers';
 import type { UpgradeKey } from '../data/upgrades';
 
 export const SAVE_KEY_V3 = 'chibikko_gang_empire_save_v3';
@@ -122,10 +123,19 @@ export interface SavedEmpireState {
 export interface SavedFacilityState {
   built: boolean;
   eraTier?: EraLevel;
+  towerBranch?: TowerBranch | null;
+  towerLevel?: TowerLevel;
   damaged?: boolean;
   paid: Partial<Record<ItemId, number>>;
   pendingCash: number;
   pendingWood: number;
+}
+
+export interface SavedCustomPlacement {
+  dtx: number;
+  dty: number;
+  w: number;
+  h: number;
 }
 
 export interface SavedPrimitiveState {
@@ -152,9 +162,11 @@ export interface SaveSchemaV2 {
   unlockedTechIds: TechId[];
   hqLevel: EraLevel;
   hqPaid: Partial<Record<ItemId, number>>;
+  eraBossRetreatedEra?: EraLevel | null;
   clearedObstacleIds: string[];
   unlockedSectorIds?: string[];
   sectorPaid?: Record<string, Partial<Record<ItemId, number>>>;
+  customPlacements?: Record<string, SavedCustomPlacement>;
   primitive?: SavedPrimitiveState;
   empire: SavedEmpireState;
   dayTime: number;
@@ -366,6 +378,13 @@ export function sanitizeSaveV2(raw: unknown): SaveSchemaV2 {
       if (rawFacility['eraTier'] !== undefined) {
         facEntry.eraTier = sanitizeClampedInt(rawFacility['eraTier'], 1, 6, 1) as EraLevel;
       }
+      const rawBranch = rawFacility['towerBranch'];
+      if (rawBranch === 'rapid' || rawBranch === 'frost' || rawBranch === 'sniper') {
+        facEntry.towerBranch = rawBranch;
+      }
+      if (rawFacility['towerLevel'] !== undefined) {
+        facEntry.towerLevel = sanitizeClampedInt(rawFacility['towerLevel'], 1, 3, 1) as TowerLevel;
+      }
       if (rawFacility['damaged'] === true && facEntry.built) {
         facEntry.damaged = true;
       }
@@ -448,6 +467,28 @@ export function sanitizeSaveV2(raw: unknown): SaveSchemaV2 {
   }
   const recruitedCrewCount = sanitizeClampedInt(raw['recruitedCrewCount'], 0, 30, 0);
 
+  const customPlacements: Record<string, SavedCustomPlacement> = {};
+  if (isRecord(raw['customPlacements'])) {
+    for (const [fid, rawCp] of Object.entries(raw['customPlacements'])) {
+      if (!FACILITY_ID_SET.has(fid) || !isRecord(rawCp)) continue;
+      const dtx = sanitizeClampedInt(rawCp['dtx'], -22, 22, Number.NaN);
+      const dty = sanitizeClampedInt(rawCp['dty'], -22, 22, Number.NaN);
+      if (!Number.isFinite(dtx) || !Number.isFinite(dty)) continue;
+      customPlacements[fid] = {
+        dtx,
+        dty,
+        w: sanitizeClampedInt(rawCp['w'], 1, 4, 2),
+        h: sanitizeClampedInt(rawCp['h'], 1, 4, 2),
+      };
+    }
+  }
+
+  const rawBossEra = raw['eraBossRetreatedEra'];
+  const eraBossRetreatedEra =
+    typeof rawBossEra === 'number' && Number.isFinite(rawBossEra) && rawBossEra >= 2 && rawBossEra <= 6
+      ? (Math.floor(rawBossEra) as EraLevel)
+      : null;
+
   return {
     schemaVersion: 2,
     activeStageId,
@@ -459,9 +500,11 @@ export function sanitizeSaveV2(raw: unknown): SaveSchemaV2 {
     unlockedTechIds,
     hqLevel: sanitizeClampedInt(raw['hqLevel'], 1, 6, 1) as EraLevel,
     hqPaid: sanitizePartialItemRecord(raw['hqPaid']),
+    ...(eraBossRetreatedEra ? { eraBossRetreatedEra } : {}),
     clearedObstacleIds,
     ...(unlockedSectorIds.length > 0 ? { unlockedSectorIds } : {}),
     ...(Object.keys(sectorPaid).length > 0 ? { sectorPaid } : {}),
+    ...(Object.keys(customPlacements).length > 0 ? { customPlacements } : {}),
     ...(primitive ? { primitive } : {}),
     empire,
     dayTime,

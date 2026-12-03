@@ -1,7 +1,10 @@
 import type { GameSettings } from '../core/settings';
 import { DOCTRINES } from '../data/doctrines';
+import { getEraBossById } from '../data/eraBosses';
+import { WORLD_EVENTS } from '../data/events';
+import { getFacilityEvolvedShortName } from '../data/facilityUpgrades';
 import { getItemDisplayLabel, type ItemId } from '../data/items';
-import { getStage1HqDef } from '../data/stages/stage1_snowlot';
+import { getStage1FacilityDef, getStage1HqDef } from '../data/stages/stage1_snowlot';
 import { TOOLS } from '../data/tools';
 import { UPGRADES } from '../data/upgrades';
 import { getDayNightVisual } from '../sim/dayNight';
@@ -63,6 +66,14 @@ export interface HudElements {
   elFeverWrap: HTMLElement;
   elMissionPill: HTMLElement;
   elMissionText: HTMLElement;
+  elBossBanner: HTMLElement;
+  elBossBannerTitle: HTMLElement;
+  elBossBannerSub: HTMLElement;
+  elBossHpFill: HTMLElement;
+  elEventBanner: HTMLElement;
+  elEventBannerText: HTMLElement;
+  elRelocateBanner: HTMLElement;
+  elRelocateBannerText: HTMLElement;
   elRaidBanner: HTMLElement;
   elColdBanner: HTMLElement;
   elUpgradeBadge: HTMLElement;
@@ -77,6 +88,8 @@ export interface HudElements {
 
 export interface HudCallbacks {
   onSelectResourceGuide?: (itemId: ItemId) => void;
+  onClickEventBanner?: () => void;
+  onCancelRelocate?: () => void;
 }
 
 export function queryHudElements(cb?: HudCallbacks): HudElements {
@@ -115,6 +128,18 @@ export function queryHudElements(cb?: HudCallbacks): HudElements {
       cb?.onSelectResourceGuide?.(itemId);
     });
   }
+
+  const elEventBanner = byId('event-banner');
+  elEventBanner.addEventListener('click', (e) => {
+    e.stopPropagation();
+    cb?.onClickEventBanner?.();
+  });
+
+  const btnCancelRelocate = byId('btn-cancel-relocate');
+  btnCancelRelocate.addEventListener('click', (e) => {
+    e.stopPropagation();
+    cb?.onCancelRelocate?.();
+  });
 
   return {
     elWoodPill,
@@ -155,6 +180,14 @@ export function queryHudElements(cb?: HudCallbacks): HudElements {
     elFeverWrap: byId('fever-wrap'),
     elMissionPill: byId('mission-pill'),
     elMissionText: byId('mission-text'),
+    elBossBanner: byId('boss-hp-banner'),
+    elBossBannerTitle: byId('boss-banner-title'),
+    elBossBannerSub: byId('boss-banner-sub'),
+    elBossHpFill: byId('boss-hp-fill'),
+    elEventBanner,
+    elEventBannerText: byId('event-banner-text'),
+    elRelocateBanner: byId('relocate-banner'),
+    elRelocateBannerText: byId('relocate-banner-text'),
     elRaidBanner: byId('raid-banner'),
     elColdBanner: byId('cold-banner'),
     elUpgradeBadge: byId('upgrade-badge'),
@@ -302,10 +335,55 @@ export function syncHud(
       : `🔥 ×${Math.max(1, state.fever.comboCount)} (${Math.floor(state.fever.gauge)}%)`;
   }
 
-  // Mission & Critical Alerts (respects user off-toggle in Settings)
+  // Mission & Critical Alerts (respects user off-toggle in Settings; hides mission pill during Era Boss climax)
   const obj = getNextObjective(state);
   hud.elMissionText.textContent = obj.label;
-  hud.elMissionPill.classList.toggle('hidden', settings ? !settings.showMissionBanner : false);
+  const bossActiveOrWarning = state.eraBoss.phase === 'warning' || state.eraBoss.phase === 'active';
+  hud.elMissionPill.classList.toggle(
+    'hidden',
+    bossActiveOrWarning || (settings ? !settings.showMissionBanner : false)
+  );
+
+  hud.elBossBanner.classList.toggle('hidden', !bossActiveOrWarning);
+  if (bossActiveOrWarning) {
+    const bDef = state.eraBoss.bossId ? getEraBossById(state.eraBoss.bossId) : null;
+    const bossName = bDef?.nameJa ?? '時代ボス';
+    if (state.eraBoss.phase === 'warning') {
+      const dirs = ['東', '南東', '南', '南西', '西', '北西', '北', '北東'];
+      const normAng = ((state.eraBoss.approachAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const dirLabel = dirs[Math.round(normAng / (Math.PI / 4)) % 8];
+      hud.elBossBannerTitle.textContent = `🚨 ${bossName} 接近中（${dirLabel}）`;
+      hud.elBossBannerSub.textContent = `あと ${Math.ceil(state.eraBoss.warningTimer)}s`;
+      hud.elBossHpFill.style.width = '100%';
+    } else {
+      const hp = Math.max(0, state.eraBoss.hp);
+      const maxHp = Math.max(1, state.eraBoss.maxHp);
+      hud.elBossBannerTitle.textContent = `👑 ${bossName}`;
+      hud.elBossBannerSub.textContent = `${hp}/${maxHp}`;
+      hud.elBossHpFill.style.width = `${Math.max(0, Math.min(100, (hp / maxHp) * 100))}%`;
+    }
+  }
+
+  if (state.worldEvent.activeId !== null) {
+    const ev = WORLD_EVENTS[state.worldEvent.activeId];
+    hud.elEventBanner.classList.remove('hidden');
+    hud.elEventBannerText.textContent = `${ev.bannerJa}（残り ${Math.ceil(state.worldEvent.timer)}s）`;
+  } else if (state.worldEvent.prodBoostTimer > 0) {
+    hud.elEventBanner.classList.remove('hidden');
+    hud.elEventBannerText.textContent = `⚡ キャラバン特効：全施設生産1.8倍（残り ${Math.ceil(state.worldEvent.prodBoostTimer)}s）`;
+  } else {
+    hud.elEventBanner.classList.add('hidden');
+  }
+
+  if (state.relocatingFacilityId !== null) {
+    const rDef = getStage1FacilityDef(state.relocatingFacilityId);
+    const rFs = state.facilities[state.relocatingFacilityId];
+    const rName = rDef && rFs ? getFacilityEvolvedShortName(rDef, rFs.eraTier) : state.relocatingFacilityId;
+    hud.elRelocateBanner.classList.remove('hidden');
+    hud.elRelocateBannerText.textContent = `📦「${rName}」配置換え中：開拓済みの緑マスをタップ`;
+  } else {
+    hud.elRelocateBanner.classList.add('hidden');
+  }
 
   const activeBaseRaiders = state.raiders.filter((r) => r.campId === null && !r.fleeing).length;
   const raidsAllowed = state.hqLevel >= 2 || state.primitive.chapter >= 3;

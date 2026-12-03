@@ -1,10 +1,12 @@
 import type { SpriteAssetManager } from '../core/assets';
 import type { JoystickVisualState } from '../core/input';
 import type { GameSettings } from '../core/settings';
+import { getStage1FacilityDef } from '../data/stages/stage1_snowlot';
 import type { FacilityId } from '../data/stages/types';
 import { getFacilityWorldPos } from '../sim/facilityPos';
+import { canPlaceFootprint, TILE_SIZE, tileToWorldCenter } from '../sim/grid';
 import { isSurvivorVisible, isWorldPosRevealed } from '../sim/primitive';
-import { getNextObjective, getWarmRadius } from '../sim/state';
+import { getNextObjective, getOccupiedRectsExcluding, getWarmRadius } from '../sim/state';
 import type { GameState } from '../sim/types';
 import {
   drawConstructionPads,
@@ -18,6 +20,7 @@ import {
   drawRivalCamp,
 } from './buildings';
 import {
+  drawCaravanWagon,
   drawCustomer,
   drawHenchman,
   drawItemIconWorld,
@@ -105,6 +108,9 @@ export class GameRenderer {
     ctx.translate(-state.camX, -state.camY);
 
     this.groundCache.draw(ctx, state, viewBounds);
+    if (state.relocatingFacilityId) {
+      drawRelocationOverlay(ctx, state);
+    }
     drawConstructionPads(ctx, state);
 
     // Collect Y-sorted 2.5D entities
@@ -133,6 +139,13 @@ export class GameRenderer {
       draw: (c) => drawHq(c, assets, state),
     });
 
+    if (state.worldEvent.activeId === 'caravan' && !state.worldEvent.caravanClaimed) {
+      renderables.push({
+        y: state.worldEvent.caravanY + 12,
+        draw: (c) => drawCaravanWagon(c, state),
+      });
+    }
+
     // Resource nodes (respect Fog of Snow during Era 1 so starting screen is ultra-clean!)
     for (const node of state.nodes) {
       if (!isWorldPosRevealed(state, node.x, node.y)) continue;
@@ -158,7 +171,10 @@ export class GameRenderer {
     const raidsAllowed = state.hqLevel >= 2 || state.primitive.chapter >= 3;
     const activeBaseRaiders = state.raiders.some((r) => r.campId === null && !r.fleeing);
     const tdAlertActive =
-      activeBaseRaiders || (raidsAllowed && state.raidTimer > 0 && state.raidTimer <= 10);
+      activeBaseRaiders ||
+      state.eraBoss.phase === 'warning' ||
+      state.eraBoss.phase === 'active' ||
+      (raidsAllowed && state.raidTimer > 0 && state.raidTimer <= 10);
 
     // Built facilities + pending piles
     for (const def of state.stage.facilities) {
@@ -420,6 +436,20 @@ export class GameRenderer {
       fvig.addColorStop(1, `rgba(249, 115, 22, ${pulse})`);
       ctx.fillStyle = fvig;
       ctx.fillRect(0, 0, width, height);
+    } else if (state.worldEvent.activeId === 'aurora') {
+      const aPulse = 0.14 + Math.sin(state.time * 3.2) * 0.05;
+      const avig = ctx.createRadialGradient(
+        width / 2,
+        height / 2,
+        Math.min(width, height) * 0.36,
+        width / 2,
+        height / 2,
+        Math.max(width, height) * 0.74
+      );
+      avig.addColorStop(0, 'rgba(52, 211, 153, 0)');
+      avig.addColorStop(1, `rgba(16, 185, 129, ${aPulse})`);
+      ctx.fillStyle = avig;
+      ctx.fillRect(0, 0, width, height);
     }
 
     // Floating virtual joystick
@@ -506,5 +536,53 @@ function drawJoystick(ctx: CanvasRenderingContext2D, joy: JoystickVisualState): 
   ctx.arc(joy.knobX, joy.knobY, 18, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+  ctx.restore();
+}
+
+function drawRelocationOverlay(
+  ctx: CanvasRenderingContext2D,
+  state: Readonly<GameState>
+): void {
+  const fid = state.relocatingFacilityId;
+  if (!fid) return;
+  const def = getStage1FacilityDef(fid);
+  if (!def) return;
+
+  const w = def.tileW ?? 2;
+  const h = def.tileH ?? 2;
+  const occupied = getOccupiedRectsExcluding(state, fid);
+  const pulse = 0.24 + Math.sin(state.time * 5.2) * 0.08;
+
+  // Draw current facility outline in amber
+  const curPos = getFacilityWorldPos(state, def);
+  const origin = state.grid.origin;
+  const curX = origin.originX + curPos.tx * TILE_SIZE;
+  const curY = origin.originY + curPos.ty * TILE_SIZE;
+
+  ctx.save();
+  for (const sec of state.grid.sectors) {
+    if (!state.grid.unlockedSectorIds.includes(sec.id)) continue;
+    const { tx: sx, ty: sy, w: sw, h: sh } = sec.rect;
+    for (let ty = sy; ty < sy + sh; ty++) {
+      for (let tx = sx; tx < sx + sw; tx++) {
+        const res = canPlaceFootprint(state.grid, { tx, ty, w, h }, occupied);
+        const cx = tileToWorldCenter(origin, tx, ty);
+        const x0 = cx.x - TILE_SIZE * 0.5;
+        const y0 = cx.y - TILE_SIZE * 0.5;
+        ctx.fillStyle = res.ok
+          ? `rgba(34, 197, 94, ${pulse})`
+          : `rgba(239, 68, 68, ${pulse * 0.85})`;
+        ctx.fillRect(x0 + 2, y0 + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+        ctx.strokeStyle = res.ok ? 'rgba(74, 222, 128, 0.72)' : 'rgba(248, 113, 113, 0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(x0 + 2, y0 + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+      }
+    }
+  }
+
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeRect(curX, curY, w * TILE_SIZE, h * TILE_SIZE);
   ctx.restore();
 }

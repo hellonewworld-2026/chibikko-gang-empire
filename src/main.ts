@@ -20,17 +20,21 @@ import {
   type ResourceSpeedPreset,
   saveSettings,
 } from './core/settings';
-import { getStage1HqDef } from './data/stages/stage1_snowlot';
+import { getStage1FacilityDef, getStage1HqDef } from './data/stages/stage1_snowlot';
 import { GameRenderer, screenToWorld } from './render/renderer';
+import { spawnFloatingText } from './sim/effects';
+import { worldToTile } from './sim/grid';
 import { getRescuedPopulation } from './sim/primitive';
 import { getTotalItemCount } from './sim/stack';
 import {
   createInitialState,
   hydrateStateFromSave,
+  relocateFacility,
   serializeStateToSave,
 } from './sim/state';
 import type { GameState, SimCallbacks } from './sim/types';
 import { updateSimulation } from './sim/world';
+import { CaravanModal } from './ui/caravanModal';
 import { queryHudElements, syncHud } from './ui/hud';
 import { FacilityInspectCard, pickBuiltFacilityAtWorld } from './ui/inspectCard';
 import { ModalController } from './ui/modals';
@@ -90,6 +94,15 @@ void assets.loadManifest(getEssentialOpeningIds(state));
 const hud = queryHudElements({
   onSelectResourceGuide: (itemId) => {
     state.resourceGuideItemId = state.resourceGuideItemId === itemId ? null : itemId;
+    syncHud(hud, state, settings);
+  },
+  onClickEventBanner: () => {
+    if (state.worldEvent.activeId === 'caravan' && !state.worldEvent.caravanClaimed) {
+      caravanModal.open(true);
+    }
+  },
+  onCancelRelocate: () => {
+    state.relocatingFacilityId = null;
     syncHud(hud, state, settings);
   },
 });
@@ -208,6 +221,7 @@ function resetGameRun(): void {
   state = createInitialState();
   state.resourceSpeedMult = getResourceSpeedMultiplier(settings.resourceSpeed);
   inspectCard.close();
+  caravanModal.close();
   modals.closeAll();
   syncHud(hud, state, settings);
   syncTitleMenu();
@@ -222,7 +236,9 @@ function returnToTitle(): void {
   }
   started = false;
   starting = false;
+  state.relocatingFacilityId = null;
   inspectCard.close();
+  caravanModal.close();
   modals.closeAll();
   elBgmToast.classList.add('hidden');
   elTitleOverlay.classList.remove('hidden');
@@ -245,7 +261,10 @@ const modals = new ModalController({
   onSave: persistState,
   onSyncHud: () => syncHud(hud, state, settings),
   onResetRun: resetGameRun,
-  onModalOpen: () => inspectCard.close(),
+  onModalOpen: () => {
+    inspectCard.close();
+    caravanModal.close();
+  },
 });
 
 bgm.setOnTrackChange((_track, titleJa) => {
@@ -259,13 +278,31 @@ const simCallbacks: SimCallbacks = {
   onSave: () => persistState(),
   onVictory: () => {
     inspectCard.close();
+    caravanModal.close();
     modals.showVictoryModal();
   },
   onDoctrinePrompt: (tier) => {
     inspectCard.close();
+    caravanModal.close();
     modals.openDoctrineModal(tier);
   },
+  onCaravanInteract: () => {
+    if (!modals.isAnyModalOpen()) {
+      caravanModal.open(false);
+    }
+  },
 };
+
+const caravanModal = new CaravanModal({
+  getState: () => state,
+  simCallbacks,
+  onSave: persistState,
+  onSyncHud: () => syncHud(hud, state, settings),
+  onModalOpen: () => {
+    inspectCard.close();
+    modals.closeAll();
+  },
+});
 
 const inspectCard = new FacilityInspectCard({
   getState: () => state,
@@ -273,6 +310,9 @@ const inspectCard = new FacilityInspectCard({
   onSave: persistState,
   onSyncHud: () => syncHud(hud, state, settings),
   onPlayTap: () => sound.playCash(),
+  onStartRelocate: () => {
+    sound.playById('upgrade');
+  },
 });
 
 let viewWidth = window.innerWidth;
@@ -435,12 +475,39 @@ btnTitleHelp.addEventListener('click', () => {
 
 const input = new InputController({
   target: canvas,
-  shouldIgnorePointer: () => !started || modals.isAnyModalOpen(),
+  shouldIgnorePointer: () => !started || modals.isAnyModalOpen() || caravanModal.isOpen(),
   onPointerEngage: () => unlockAndStartAudio(),
   onCanvasTap: (clientX, clientY) => {
-    if (!started || modals.isAnyModalOpen()) return;
+    if (!started || modals.isAnyModalOpen() || caravanModal.isOpen()) return;
     const rect = canvas.getBoundingClientRect();
     const { x: wx, y: wy } = screenToWorld(clientX, clientY, rect, viewWidth, viewHeight, state);
+
+    if (state.relocatingFacilityId) {
+      const fid = state.relocatingFacilityId;
+      const def = getStage1FacilityDef(fid);
+      const t = worldToTile(state.grid.origin, wx, wy);
+      const w = def?.tileW ?? 2;
+      const h = def?.tileH ?? 2;
+      const targetTx = t.tx - Math.floor((w - 1) / 2);
+      const targetTy = t.ty - Math.floor((h - 1) / 2);
+      const res = relocateFacility(state, fid, targetTx, targetTy, simCallbacks);
+      if (!res.ok) {
+        sound.playById('toolBlocked');
+        spawnFloatingText(state, wx, wy - 20, res.reason ?? '配置不可', '#fca5a5', 1.05);
+      }
+      syncHud(hud, state, settings);
+      return;
+    }
+
+    if (
+      state.worldEvent.activeId === 'caravan' &&
+      !state.worldEvent.caravanClaimed &&
+      Math.hypot(wx - state.worldEvent.caravanX, wy - state.worldEvent.caravanY) <= 62
+    ) {
+      caravanModal.open(true);
+      return;
+    }
+
     const tappedFacilityId = pickBuiltFacilityAtWorld(state, wx, wy);
     if (tappedFacilityId) {
       if (inspectCard.getSelectedFacilityId() === tappedFacilityId) {
@@ -454,6 +521,15 @@ const input = new InputController({
   },
   onKeyDown: (code) => {
     if (code === 'Escape') {
+      if (state.relocatingFacilityId) {
+        state.relocatingFacilityId = null;
+        syncHud(hud, state, settings);
+        return;
+      }
+      if (caravanModal.isOpen()) {
+        caravanModal.close(true);
+        return;
+      }
       if (modals.isAnyModalOpen()) {
         modals.closeAll();
         return;
@@ -463,7 +539,7 @@ const input = new InputController({
         return;
       }
     }
-    if (!started && !modals.isAnyModalOpen() && (code === 'Enter' || code === 'Space')) {
+    if (!started && !modals.isAnyModalOpen() && !caravanModal.isOpen() && (code === 'Enter' || code === 'Space')) {
       void enterGame();
     }
   },
@@ -474,7 +550,7 @@ let saveAccum = 0;
 
 const loop = createGameLoop({
   onFixedStep: (dt) => {
-    if (started && !modals.isAnyModalOpen()) {
+    if (started && !modals.isAnyModalOpen() && !caravanModal.isOpen()) {
       updateSimulation(state, input.getMoveVector(), dt, simCallbacks);
     } else if (!started) {
       state.time += dt;
