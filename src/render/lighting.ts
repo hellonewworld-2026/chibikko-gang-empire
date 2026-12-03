@@ -1,5 +1,6 @@
 import { DOCTRINES } from '../data/doctrines';
 import { getDayNightVisual } from '../sim/dayNight';
+import { getFacilityWorldPos } from '../sim/facilityPos';
 import { getWarmRadius } from '../sim/state';
 import type { GameState } from '../sim/types';
 
@@ -79,9 +80,10 @@ export class DayNightLightMap {
     // 2. Built facilities lantern / window glow
     for (const def of state.stage.facilities) {
       if (!state.facilities[def.id].built) continue;
+      const pos = getFacilityWorldPos(state, def);
       lights.push({
-        x: def.x,
-        y: def.y - 10,
+        x: pos.x,
+        y: pos.y - 10,
         radius: 135 * flicker,
         color: def.kind === 'vault' ? '#facc15' : domDef ? domDef.secondaryGlowColor : '#fde047',
         alpha: 0.28,

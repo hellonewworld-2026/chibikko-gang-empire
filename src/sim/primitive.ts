@@ -83,26 +83,25 @@ export const CHAPTER_TITLES: Readonly<Record<PrimitiveChapter, string>> = {
 };
 
 /**
- * Crew cap grows strictly by +5 per Era (Era 1: 5, Era 2: 10, ..., Era 6: 30).
+ * Crew cap grows strictly by +4 per Era (Era 1: 4, Era 2: 8, Era 3: 12, Era 4: 16, Era 5: 20, Era 6: 24).
  * Era 1 frozen survivors are earned ONE AT A TIME through guided steps & sector expansion.
  */
-export const CREW_PER_ERA = 5;
+export const CREW_PER_ERA = 4;
 
 export const FROZEN_SURVIVOR_DEFS: readonly FrozenSurvivorDef[] = [
   // Tutorial Step 1: 1st lone survivor in the core camp
   { id: 'surv_1', name: 'チビタ', allyId: 'ally_pochi', capColor: '#60a5fa', offsetTx: 2, offsetTy: -1, requiredSectorId: null, minTutorialStep: 1 },
   // Tutorial Step 4: 2nd survivor uncovered when clearing East snow sector (sec_r1_e)
   { id: 'surv_2', name: 'ゴロ', allyId: 'ally_tama', capColor: '#f59e0b', offsetTx: 4, offsetTy: 1, requiredSectorId: 'sec_r1_e', minTutorialStep: 4 },
-  // Step 7+: remaining 3 Era 1 survivors (up to 5 total in Era 1!)
+  // Step 7+: remaining 2 Era 1 survivors (strictly 4 total in Era 1!)
   { id: 'surv_3', name: 'ハナ', allyId: 'ally_kuro', capColor: '#f472b6', offsetTx: 0, offsetTy: 4, requiredSectorId: 'sec_r1_s', minTutorialStep: 7 },
   { id: 'surv_4', name: 'ガン太', allyId: 'ally_gori', capColor: '#ef4444', offsetTx: -4, offsetTy: 0, requiredSectorId: 'sec_r1_w', minTutorialStep: 7 },
-  { id: 'surv_5', name: 'キチ', allyId: 'ally_pochi', capColor: '#38bdf8', offsetTx: 0, offsetTy: -4, requiredSectorId: 'sec_r1_n', minTutorialStep: 7 },
 ];
 
 export const THAW_DURATION_SEC = 2.0;
 export const FUEL_PER_WOOD = 24;
 export const ERA2_MIN_BONFIRE = 5;
-export const ERA2_MIN_POP = 5;
+export const ERA2_MIN_POP = 4;
 export const ERA2_MIN_SECTORS = 8;
 
 export function createInitialPrimitiveState(origin: GridOrigin): PrimitiveProgressState {
@@ -144,14 +143,14 @@ export function getRescuedPopulation(prim: Readonly<PrimitiveProgressState>): nu
   return count;
 }
 
-/** Crew capacity: strictly 5 per Era (Era 1: 1 -> 3 -> 5 via Straw Tents; Era 2..6: hqLevel * 5). */
+/** Crew capacity: strictly 4 per Era (Era 1: 1 -> 3 -> 4 via Straw Tents; Era 2..6: hqLevel * 4). */
 export function getPopulationCap(state: Readonly<GameState>): number {
   if (state.hqLevel >= 2) {
     return state.hqLevel * CREW_PER_ERA;
   }
   let cap = 1; // Base bonfire shelter fits 1st rescued helper (Chibita)
   if (state.facilities.straw_tent_1?.built) cap += 2; // -> 3
-  if (state.facilities.straw_tent_2?.built) cap += 2; // -> 5 (Era 1 max!)
+  if (state.facilities.straw_tent_2?.built) cap += 1; // -> 4 (Era 1 max!)
   return Math.min(CREW_PER_ERA, cap);
 }
 

@@ -13,13 +13,21 @@
  * game data tables from src/data/* and src/sim/*.
  */
 import type { EmpirePath } from '../src/data/doctrines';
+import {
+  getFacilityEraUpgradeCost,
+  getFacilityTierStats,
+} from '../src/data/facilityUpgrades';
 import type { ItemCostMap, ItemId } from '../src/data/items';
 import {
+  HQ_X,
+  HQ_Y,
   STAGE1_FACILITIES,
   STAGE1_HQ_ERAS,
   STAGE1_NODE_PROFILES,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
 } from '../src/data/stages/stage1_snowlot';
-import type { EraLevel } from '../src/data/stages/types';
+import type { EraLevel, FacilityId } from '../src/data/stages/types';
 import { PRIMITIVE_TECH_IDS, TECH_TREE, type TechId } from '../src/data/techTree';
 import {
   getBaseFortressAutoSpeedMult,
@@ -29,9 +37,14 @@ import {
   type UpgradeKey,
 } from '../src/data/upgrades';
 import { chooseDoctrinePerk, computeDoctrineModifiers } from '../src/sim/empire';
-import { createInitialGridState, getEffectiveSectorCost } from '../src/sim/grid';
+import {
+  createInitialGridState,
+  getEffectiveSectorCost,
+  isSectorUnlockable,
+} from '../src/sim/grid';
 import {
   BONFIRE_UPGRADE_COSTS,
+  CREW_PER_ERA,
   ERA2_MIN_BONFIRE,
   ERA2_MIN_POP,
   ERA2_MIN_SECTORS,
@@ -40,6 +53,10 @@ import {
   type BonfireLevel,
   type TutorialStep,
 } from '../src/sim/primitive';
+import {
+  computeCrewRecruitCost,
+  ERA_PROGRESSION_MILESTONES,
+} from '../src/sim/state';
 import { computeTechBonuses, getEffectiveTechCost } from '../src/sim/tech';
 import type { EmpireState } from '../src/sim/types';
 
@@ -66,6 +83,9 @@ interface EraRunResult {
   readonly eraEndTimesMin: Record<EraLevel, number>;
   readonly totalMin: number;
   readonly builtCount: number;
+  readonly upgradedToMaxCount: number;
+  readonly sectorsUnlocked: number;
+  readonly crewCount: number;
   readonly techCount: number;
   readonly upgrades: Record<UpgradeKey, number>;
 }
@@ -73,7 +93,8 @@ interface EraRunResult {
 function canPay(inv: Inv, cost: Readonly<ItemCostMap>): boolean {
   for (const [k, v] of Object.entries(cost)) {
     if (typeof v !== 'number' || v <= 0) continue;
-    if ((inv[k as ItemId] ?? 0) < v) return false;
+    const have = inv[k as ItemId] ?? 0;
+    if (!Number.isFinite(have) || have < v) return false;
   }
   return true;
 }
@@ -86,9 +107,10 @@ function pay(inv: Inv, cost: Readonly<ItemCostMap>): void {
 }
 
 function runProfileSim(profile: DoctrineProfile): EraRunResult {
-  const grid = createInitialGridState(2000, 1500, 1000, 750);
+  const grid = createInitialGridState(WORLD_WIDTH, WORLD_HEIGHT, HQ_X, HQ_Y);
   const inv: Inv = { wood: 0, stone: 0, meat: 0, fur: 0, scrap: 0, ice: 0, cash: 0 };
-  const built = new Set<string>();
+  const built = new Set<FacilityId>();
+  const facilityTier = new Map<FacilityId, EraLevel>();
   const techs: TechId[] = [];
   const techSet = new Set<TechId>();
   const upgrades: Record<UpgradeKey, number> = { speed: 0, carry: 0, power: 0, income: 0 };
@@ -108,6 +130,7 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
   let fuel = 28;
   let stoked = 0;
   let rescued = 0;
+  let recruitedCrewCount = 0;
   let raidsRepelled = 0;
   let chieftainDefeated = false;
 
@@ -150,7 +173,7 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
     (STAGE1_NODE_PROFILES.gold_container.yields.ice ?? 6) /
     STAGE1_NODE_PROFILES.gold_container.respawnSec;
 
-  const era1BuildOrder = [
+  const era1BuildOrder: readonly FacilityId[] = [
     'straw_tent_1',
     'branch_camp',
     'stone_quarry',
@@ -163,6 +186,27 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
     'ancestral_totem',
   ];
 
+  // Operator assignment priority (top revenue/yield facilities get staff first)
+  const operatorPriority: readonly FacilityId[] = [
+    'neo_stock_exchange',
+    'cyber_data_center',
+    'gold_vault',
+    'neon_arcade_plaza',
+    'arcade_corner',
+    'pizza_stand',
+    'lemonade_stand',
+    'quantum_fabricator',
+    'cryo_refinery',
+    'cryo_extractor',
+    'scrap_recycler',
+    'scrap_smithy',
+    'soda_factory',
+    'stone_quarry',
+    'wood_shed',
+    'hunter_lodge',
+    'branch_camp',
+  ];
+
   // Max ~6 hours simulated cap
   let victory = false;
   while (t < 21600 && !victory) {
@@ -170,18 +214,52 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
     const techBonuses = computeTechBonuses(techs);
     const doc = computeDoctrineModifiers(empire);
     const yieldMult = getBaseHarvestYieldMultiplier(upgrades.carry) * techBonuses.harvestYieldMult;
+
+    // Housing aura from evolved Straw Tents
+    let housingAura = 0;
+    for (const hid of ['straw_tent_1', 'straw_tent_2'] as const) {
+      if (built.has(hid)) {
+        const hDef = facById.get(hid)!;
+        const hTier = facilityTier.get(hid) ?? 1;
+        housingAura += getFacilityTierStats(hDef, hTier, false).housingCrewAuraBonus;
+      }
+    }
+
+    // Hearth aura
+    let hearthMult = 1.0;
+    if (built.has('cooking_hearth')) {
+      const hDef = facById.get('cooking_hearth')!;
+      const hTier = facilityTier.get('cooking_hearth') ?? 1;
+      hearthMult = 1 + getFacilityTierStats(hDef, hTier, false).hearthAutoSpeedBonus;
+    }
+
+    const hasOrbital = built.has('orbital_beacon');
     const autoSpeedMult =
-      getBaseFortressAutoSpeedMult(upgrades.carry) * techBonuses.autoGeneratorSpeedMult;
+      getBaseFortressAutoSpeedMult(upgrades.carry) *
+      techBonuses.autoGeneratorSpeedMult *
+      (1 + housingAura) *
+      (hasOrbital ? 1.25 : 1.0);
+
+    // Extra global income bonus from evolved Gold Vault & Neo Stock Exchange
     const hasGoldVault = built.has('gold_vault');
     const hasNeoExchange = built.has('neo_stock_exchange');
+    let extraGlobalIncomeBonus = 0;
+    if (hasGoldVault) {
+      const tGv = facilityTier.get('gold_vault') ?? 4;
+      extraGlobalIncomeBonus += Math.max(0, tGv - 4) * 0.04;
+    }
+    if (hasNeoExchange) {
+      const tNe = facilityTier.get('neo_stock_exchange') ?? 6;
+      extraGlobalIncomeBonus += Math.max(0, tNe - 6) * 0.04;
+    }
+
     const feverIncomeAvg = era >= 6 ? 1.15 : 1.08;
     const incomeMult =
-      getBaseIncomeMultiplier(upgrades.income, hasGoldVault, hasNeoExchange) *
-      doc.incomeMult *
+      (getBaseIncomeMultiplier(upgrades.income, hasGoldVault, hasNeoExchange) + extraGlobalIncomeBonus) *
+      doc.shopIncomeMult *
+      techBonuses.shopIncomeMult *
       techBonuses.globalAllBonusMult *
       feverIncomeAvg;
-
-    const hearthMult = built.has('cooking_hearth') ? 1.22 : 1.0;
 
     if (era === 1) {
       // ================= ERA 1: 原始時代 =================
@@ -197,7 +275,7 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
         raidsRepelled,
         coldSnapSurvived: false,
         chieftainDefeated,
-        survivors: Array.from({ length: 10 }, (_, idx) => ({
+        survivors: Array.from({ length: CREW_PER_ERA }, (_, idx) => ({
           id: `s${idx}`,
           name: 'w',
           allyId: 'ally_pochi' as const,
@@ -227,15 +305,15 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
           ? Math.min(3, 1 + Math.max(0, grid.unlockedSectorIds.length - 2) * 0.4)
           : 0;
 
-      // Unlimited carry removes bonfire drop-off interruptions -> clean, crisp Era 1 uptime
       const coldUptime =
         step < 4
           ? 0.92
           : 0.62 + (built.has('tannery') ? 0.12 : 0) + (techSet.has('fur_clothing') ? 0.10 : 0);
-      const workerFactor = 1 + rescued * 0.08 * hearthMult * Math.min(1.5, autoSpeedMult);
+      // 4 rescued Era 1 crew (gather specialist role bonuses +35% speed, +25% yield)
+      const workerFactor = 1 + rescued * 0.10 * hearthMult * Math.min(1.5, autoSpeedMult);
       const toolMult =
         techBonuses.harvestSpeedMult * (1 + upgrades.power * 0.08) * Math.min(1.45, yieldMult * 0.72 + 0.28);
-      const gatherScale = (step < 4 ? 0.80 : 0.62) * toolMult * coldUptime * Math.min(1.6, workerFactor);
+      const gatherScale = (step < 4 ? 0.80 : 0.62) * toolMult * coldUptime * Math.min(1.65, workerFactor);
 
       inv.wood += activeNodesWood * branchWoodPerSec * gatherScale * dt;
       inv.stone += activeNodesStone * stonePerSec * gatherScale * dt;
@@ -253,15 +331,15 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
         if (f.furPerCycle) inv.fur += f.furPerCycle * doc.generatorYieldMult * rate * dt;
       }
 
-      // Housing-cap & sector-gated survivor rescue (strictly 5 max in Era 1!)
+      // Housing-cap & sector-gated survivor rescue (strictly 4 max in Era 1!)
       const popCap = Math.min(
-        5,
+        CREW_PER_ERA,
         1 +
           (built.has('straw_tent_1') ? 2 : 0) +
-          (built.has('straw_tent_2') ? 2 : 0)
+          (built.has('straw_tent_2') ? 1 : 0)
       );
       const visibleTotal = (step >= 1 ? 1 : 0) + grid.unlockedSectorIds.length;
-      if (rescued < Math.min(5, popCap, visibleTotal)) {
+      if (rescued < Math.min(CREW_PER_ERA, popCap, visibleTotal)) {
         rescued += 1;
         milestones[`worker_${rescued}`] = t;
       }
@@ -274,6 +352,7 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
         if (canPay(inv, def.cost)) {
           pay(inv, def.cost);
           built.add(id);
+          facilityTier.set(id, def.unlockHqLevel);
           break;
         }
       }
@@ -390,65 +469,109 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
     }
 
     // ================= ERAS 2..6: 古代 → 中世 → 近代 → 現代 → 近未来 =================
-    // 1. Passive facility production (shops, vaults, generators)
-    // Collection efficiency increases smoothly by Era: Era 2-3 (workers+boss) 0.78, Era 4 (Remote Stream) 0.90, Era 5+ (100% Instant) 1.00
-    const collectEff = era >= 5 ? 1.0 : era === 4 ? 0.90 : 0.78;
+    // Total crew count = Era 1 rescued + Era2..6 built crew posts + recruited Era crew (capped at era * 4)
+    const builtCrewPosts = (['henchman_1', 'henchman_2', 'bodyguard_post', 'henchman_3'] as const).filter((id) =>
+      built.has(id)
+    ).length;
+    const totalCrew = Math.min(era * CREW_PER_ERA, rescued + builtCrewPosts + recruitedCrewCount);
+
+    // Strategic crew role split (~30% operate, ~15% defend, ~55% gather)
+    const defendCount = Math.min(totalCrew, Math.max(1, Math.round(totalCrew * 0.15)));
+    const operateSlots = Math.min(Math.max(0, totalCrew - defendCount), Math.round(totalCrew * 0.30));
+    const gatherCount = Math.max(0, totalCrew - defendCount - operateSlots);
+
+    const operatedIds = new Set<FacilityId>();
+    for (const fid of operatorPriority) {
+      if (operatedIds.size >= operateSlots) break;
+      if (built.has(fid)) operatedIds.add(fid);
+    }
+
+    // 1. Passive facility production using actual Era Tier Stats & Operator Multiplier (+45% & auto-collect!)
+    const baseCollectEff = era >= 5 ? 1.0 : era === 4 ? 0.90 : 0.78;
+    let workshopHarvestBonus = 0;
+    if (built.has('stone_workshop')) {
+      const wsDef = facById.get('stone_workshop')!;
+      workshopHarvestBonus = getFacilityTierStats(
+        wsDef,
+        facilityTier.get('stone_workshop') ?? 1,
+        operatedIds.has('stone_workshop')
+      ).workshopHarvestBonus;
+    }
 
     for (const def of STAGE1_FACILITIES) {
       if (!built.has(def.id)) continue;
+      const tier = facilityTier.get(def.id) ?? def.unlockHqLevel;
+      const hasOp = operatedIds.has(def.id);
+      const stats = getFacilityTierStats(def, tier, hasOp);
+      const collectEff = hasOp ? 1.0 : baseCollectEff;
+
       if (def.kind === 'shop') {
-        const effRate = (techBonuses.customerSpawnMult * doc.customerSpeedMult) / (def.cycleTime ?? 3);
+        const effRate =
+          (techBonuses.customerSpawnMult * doc.customerSpeedMult * stats.operatorCycleMult) /
+          Math.max(0.5, stats.cycleTime);
         const avgMobSpend = 1.15;
-        const cashPerSec = (def.cashPerCycle ?? 6) * avgMobSpend * incomeMult * effRate * collectEff;
+        const cashPerSec = stats.cashPerCycle * avgMobSpend * incomeMult * effRate * collectEff;
         inv.cash += cashPerSec * dt;
         if (doc.mobTipChance > 0) {
           inv.cash += cashPerSec * doc.mobTipChance * doc.mobTipCashMult * 0.5 * dt;
         }
       } else if (def.kind === 'vault') {
-        const cashPerSec = ((def.cashPerCycle ?? 40) * incomeMult * collectEff) / (def.cycleTime ?? 6);
+        const cashPerSec =
+          (stats.cashPerCycle * incomeMult * stats.operatorCycleMult * collectEff) /
+          Math.max(0.5, stats.cycleTime);
         inv.cash += cashPerSec * dt;
       } else if (def.kind === 'generator') {
-        const rate = (hearthMult * autoSpeedMult * collectEff) / (def.cycleTime ?? 6);
-        if (def.woodPerCycle) inv.wood += def.woodPerCycle * doc.generatorYieldMult * rate * dt;
-        if (def.stonePerCycle) inv.stone += def.stonePerCycle * doc.generatorYieldMult * rate * dt;
-        if (def.meatPerCycle) inv.meat += def.meatPerCycle * doc.generatorYieldMult * rate * dt;
-        if (def.furPerCycle) inv.fur += def.furPerCycle * doc.generatorYieldMult * rate * dt;
-        if (def.scrapPerCycle) inv.scrap += def.scrapPerCycle * doc.generatorYieldMult * rate * dt;
-        if (def.icePerCycle) inv.ice += def.icePerCycle * doc.generatorYieldMult * rate * dt;
+        const rate = (autoSpeedMult * hearthMult * stats.operatorCycleMult * collectEff) / Math.max(0.5, stats.cycleTime);
+        if (stats.woodPerCycle) inv.wood += stats.woodPerCycle * doc.generatorYieldMult * rate * dt;
+        if (stats.stonePerCycle) inv.stone += stats.stonePerCycle * doc.generatorYieldMult * rate * dt;
+        if (stats.meatPerCycle) inv.meat += stats.meatPerCycle * doc.generatorYieldMult * rate * dt;
+        if (stats.furPerCycle) inv.fur += stats.furPerCycle * doc.generatorYieldMult * rate * dt;
+        if (stats.scrapPerCycle) inv.scrap += stats.scrapPerCycle * doc.generatorYieldMult * rate * dt;
+        if (stats.icePerCycle) inv.ice += stats.icePerCycle * doc.generatorYieldMult * rate * dt;
+        if (stats.secondaryCashPerCycle) inv.cash += stats.secondaryCashPerCycle * incomeMult * rate * dt;
       }
     }
 
-    // 2. Active Player + Henchman + Era Ability Gathering (Wood, Stone, Scrap, Ice + Raids/Golden Crate)
-    const cleaveMult = era >= 3 ? 1.32 : 1.0;
-    const droneMult = era >= 5 ? 1.25 : 1.0;
+    // 2. Active Player + Gather Crew (+35% speed, +25% yield) + Ring 3-4 frontier nodes
+    const cleaveMult = era >= 3 ? 1.30 : 1.0;
+    const droneMult = era >= 5 ? 1.24 : 1.0;
+    const crewGatherMult = 1 + gatherCount * 0.085;
     const activeGatherMult =
       yieldMult *
       techBonuses.harvestSpeedMult *
       (1 + upgrades.power * 0.06) *
+      (1 + workshopHarvestBonus) *
       cleaveMult *
       droneMult *
+      crewGatherMult *
       (1 / doc.nodeRespawnMult) *
-      0.55;
+      0.42;
 
-    // Player + henchmen harvest map nodes gated by unlocked Tool Tier (actual map node counts!)
-    const tier = techBonuses.toolTier;
-    inv.wood += (10 * branchWoodPerSec * 0.32 + (tier >= 2 ? 2 * timberWoodPerSec : 0)) * activeGatherMult * dt;
-    inv.stone += 5 * stonePerSec * activeGatherMult * 0.25 * dt;
-    if (tier >= 2) {
-      inv.scrap += 2 * timberScrapPerSec * activeGatherMult * dt;
+    const toolTier = techBonuses.toolTier;
+    const unlockedCount = grid.unlockedSectorIds.length;
+    const timberFactor = toolTier >= 2 ? (unlockedCount >= 14 ? 4 : 2) : 0;
+    const ironFactor = toolTier >= 3 ? (unlockedCount >= 24 ? 5 : 2) : 0;
+    const goldFactor = toolTier >= 4 ? (unlockedCount >= 32 ? 6 : 4) : 0;
+
+    inv.wood += (10 * branchWoodPerSec * 0.30 + timberFactor * timberWoodPerSec) * activeGatherMult * dt;
+    inv.stone += (6 + (unlockedCount >= 12 ? 2 : 0)) * stonePerSec * activeGatherMult * 0.28 * dt;
+    inv.meat += 3 * beastMeatPerSec * activeGatherMult * 0.18 * dt;
+    inv.fur += 3 * beastFurPerSec * activeGatherMult * 0.18 * dt;
+    if (toolTier >= 2) {
+      inv.scrap += timberFactor * timberScrapPerSec * activeGatherMult * dt;
     }
-    if (tier >= 3) {
-      const scrapGain = 2 * ironScrapPerSec * activeGatherMult * dt;
-      const iceGain = 2 * ironIcePerSec * activeGatherMult * dt;
+    if (toolTier >= 3) {
+      const scrapGain = ironFactor * ironScrapPerSec * activeGatherMult * dt;
+      const iceGain = ironFactor * ironIcePerSec * activeGatherMult * dt;
       inv.scrap += scrapGain;
       inv.ice += iceGain;
       if (doc.surplusSellMult > 1) {
         inv.cash += iceGain * 14 * (doc.surplusSellMult - 1);
       }
     }
-    if (tier >= 4) {
-      const scrapGain = 4 * goldScrapPerSec * activeGatherMult * dt;
-      const iceGain = 4 * goldIcePerSec * activeGatherMult * dt;
+    if (toolTier >= 4) {
+      const scrapGain = goldFactor * goldScrapPerSec * activeGatherMult * dt;
+      const iceGain = goldFactor * goldIcePerSec * activeGatherMult * dt;
       inv.scrap += scrapGain;
       inv.ice += iceGain;
       if (doc.surplusSellMult > 1) {
@@ -459,11 +582,20 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
     // Periodic Golden Bonus Crates & Raid/Camp combat bounties (~every 45s)
     if (t % 45 === 0) {
       inv.cash += (65 + era * 45) * doc.enemyDropMult;
-      if (tier >= 2) inv.scrap += 3 + era;
-      if (tier >= 3) inv.ice += 2 + Math.floor(era * 0.8);
+      if (toolTier >= 2) inv.scrap += 4 + era;
+      if (toolTier >= 3) inv.ice += 3 + Math.floor(era * 0.8);
     }
 
-    // 3. Build Era Facilities unlocked up to current Era
+    // 3. Recruit Era crew up to cap (era * 4)
+    if (totalCrew < era * CREW_PER_ERA) {
+      const recCost = computeCrewRecruitCost(era, recruitedCrewCount);
+      if (canPay(inv, recCost)) {
+        pay(inv, recCost);
+        recruitedCrewCount += 1;
+      }
+    }
+
+    // 4. Build Era Facilities unlocked up to current Era
     const eraFacilities = STAGE1_FACILITIES.filter(
       (f) => f.unlockHqLevel <= era && !built.has(f.id)
     );
@@ -471,11 +603,12 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
       if (canPay(inv, def.cost)) {
         pay(inv, def.cost);
         built.add(def.id);
+        facilityTier.set(def.id, def.unlockHqLevel);
         break;
       }
     }
 
-    // 4. Research Techs unlocked up to current Era
+    // 5. Research Techs unlocked up to current Era
     const eraTechs = TECH_TREE.filter(
       (td) =>
         td.requiredEra <= era &&
@@ -492,7 +625,7 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
       }
     }
 
-    // 5. Boss Systematic Upgrades unlocked in current Era
+    // 6. Boss Systematic Upgrades unlocked in current Era
     for (const k of ['income', 'carry', 'power', 'speed'] as const) {
       if (upgrades[k] >= 8) continue;
       const tier = getSystematicUpgradeTier(k, upgrades[k]);
@@ -506,10 +639,73 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
       }
     }
 
-    // 6. HQ Era Evolution (once current Era's facilities & key tool tech are built, save for next Era!)
+    // 7. Territory Expansion (Ring 2 -> Ring 3 -> Ring 4 up to current Era milestone)
+    const eraMilestone = ERA_PROGRESSION_MILESTONES[era as 2 | 3 | 4 | 5 | 6];
+    const unlockedNow = grid.unlockedSectorIds.length;
+    if (unlockedNow < eraMilestone.sectors) {
+      const candidateSector = grid.sectors.find(
+        (s) => (s.minEra ?? 1) <= era && isSectorUnlockable(grid, s)
+      );
+      if (candidateSector) {
+        const secCost = getEffectiveSectorCost(grid, candidateSector);
+        if (canPay(inv, secCost)) {
+          pay(inv, secCost);
+          grid.unlockedSectorIds.push(candidateSector.id);
+        }
+      }
+    }
+
+    // 8. Facility Era Upgrades (evolve existing built buildings up to current Era milestone!)
+    const upgradedFacilitiesCount = STAGE1_FACILITIES.filter(
+      (f) => built.has(f.id) && (facilityTier.get(f.id) ?? f.unlockHqLevel) >= era
+    ).length;
+
+    const wantMoreUpgrades = upgradedFacilitiesCount < eraMilestone.upgradedFacilities;
+    if (wantMoreUpgrades) {
+      const upgradable = STAGE1_FACILITIES.filter((f) => {
+        if (!built.has(f.id)) return false;
+        const curTier = facilityTier.get(f.id) ?? f.unlockHqLevel;
+        return curTier < era;
+      }).sort((a, b) => {
+        const tA = facilityTier.get(a.id) ?? a.unlockHqLevel;
+        const tB = facilityTier.get(b.id) ?? b.unlockHqLevel;
+        if (tA !== tB) return tA - tB;
+        const pA = a.kind === 'vault' || a.kind === 'shop' ? 0 : a.kind === 'generator' ? 1 : 2;
+        const pB = b.kind === 'vault' || b.kind === 'shop' ? 0 : b.kind === 'generator' ? 1 : 2;
+        return pA - pB;
+      });
+
+      for (const f of upgradable) {
+        const curTier = facilityTier.get(f.id) ?? f.unlockHqLevel;
+        const nextTier = (curTier + 1) as EraLevel;
+        const upCost = getFacilityEraUpgradeCost(f, nextTier);
+        if (canPay(inv, upCost)) {
+          pay(inv, upCost);
+          facilityTier.set(f.id, nextTier);
+          break;
+        }
+      }
+    }
+
+    // Verify no NaN / Infinity poisoning anywhere in simulation inventory
+    for (const [itemKey, amount] of Object.entries(inv)) {
+      if (!Number.isFinite(amount)) {
+        throw new Error(`Non-finite inventory detected for ${itemKey} at t=${t}, era=${era} (${profile.name})`);
+      }
+    }
+
+    // 9. HQ Era Evolution (requires milestones: sectors, upgraded facilities, era techs + HQ cost)
     const allEraFacilitiesBuilt = eraFacilities.length === 0;
-    const allEraTechsDone = eraTechs.length === 0;
-    if (allEraFacilitiesBuilt && allEraTechsDone) {
+    const sectorsMet = grid.unlockedSectorIds.length >= eraMilestone.sectors;
+    const upgradedMet =
+      STAGE1_FACILITIES.filter(
+        (f) => built.has(f.id) && (facilityTier.get(f.id) ?? f.unlockHqLevel) >= era
+      ).length >= eraMilestone.upgradedFacilities;
+    const eraTechIds = TECH_TREE.filter((td) => td.requiredEra === era).map((td) => td.id);
+    const eraTechsDoneCount = eraTechIds.filter((id) => techSet.has(id)).length;
+    const techsMet = eraTechsDoneCount >= eraMilestone.eraTechs && eraTechs.length === 0;
+
+    if (allEraFacilitiesBuilt && sectorsMet && upgradedMet && techsMet) {
       const hqDef = STAGE1_HQ_ERAS[era - 1];
       if (canPay(inv, hqDef.upgradeCost)) {
         pay(inv, hqDef.upgradeCost);
@@ -533,6 +729,12 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
     eraDurationsMin[e] = eraEndSec[e] > 0 ? (eraEndSec[e] - eraStartSec[e]) / 60 : -1;
   }
 
+  const upgradedToMaxCount = STAGE1_FACILITIES.filter((f) => (facilityTier.get(f.id) ?? 0) >= 6).length;
+  const builtCrewPostsEnd = (['henchman_1', 'henchman_2', 'bodyguard_post', 'henchman_3'] as const).filter((id) =>
+    built.has(id)
+  ).length;
+  const crewCountEnd = Math.min(6 * CREW_PER_ERA, rescued + builtCrewPostsEnd + recruitedCrewCount);
+
   return {
     profile: profile.name,
     step0FireMin: (milestones.step0_fire ?? 999) / 60,
@@ -543,13 +745,16 @@ function runProfileSim(profile: DoctrineProfile): EraRunResult {
     eraEndTimesMin,
     totalMin: victory ? t / 60 : -1,
     builtCount: built.size,
+    upgradedToMaxCount,
+    sectorsUnlocked: grid.unlockedSectorIds.length,
+    crewCount: crewCountEnd,
     techCount: techs.length,
     upgrades,
   };
 }
 
 function main(): void {
-  console.log('=== Full 6-Era Civilization Balance Simulation (Normal 1.0x, Target ~30 min/Era) ===\n');
+  console.log('=== Full 6-Era Civilization Balance Simulation (Normal 1.0x, Target 25–35 min/Era) ===\n');
   const results = PROFILES.map(runProfileSim);
 
   for (const r of results) {
@@ -567,7 +772,7 @@ function main(): void {
       );
     }
     console.log(
-      `  TOTAL: ${r.totalMin >= 0 ? r.totalMin.toFixed(1) : 'INCOMPLETE'} min | Facilities: ${r.builtCount}/${STAGE1_FACILITIES.length} | Techs: ${r.techCount}/${TECH_TREE.length} | Upgrades: spd=${r.upgrades.speed} yield=${r.upgrades.carry} pwr=${r.upgrades.power} inc=${r.upgrades.income}\n`
+      `  TOTAL: ${r.totalMin >= 0 ? r.totalMin.toFixed(1) : 'INCOMPLETE'} min | Facilities: ${r.builtCount}/${STAGE1_FACILITIES.length} (Era6 max:${r.upgradedToMaxCount}) | Sectors: ${r.sectorsUnlocked}/40 | Crew: ${r.crewCount}/24 | Techs: ${r.techCount}/${TECH_TREE.length} | Upgrades: spd=${r.upgrades.speed} yield=${r.upgrades.carry} pwr=${r.upgrades.power} inc=${r.upgrades.income}\n`
     );
   }
 

@@ -7,13 +7,20 @@ import {
   type EnemyArchetype,
 } from '../data/characters';
 import { createEmptyEmpireScores } from '../data/doctrines';
+import {
+  getFacilityEraUpgradeCost,
+  getFacilityEvolvedName,
+  getFacilityEvolvedShortName,
+  getFacilityTierStats,
+} from '../data/facilityUpgrades';
 import { createEmptyInventory, getItemDef, type ItemCostMap, type ItemId } from '../data/items';
 import {
   getStage1FacilityDef,
   getStage1HqDef,
   STAGE_1_SNOWLOT,
 } from '../data/stages/stage1_snowlot';
-import type { FacilityDef, FacilityId, StageDef } from '../data/stages/types';
+import type { EraLevel, FacilityDef, FacilityId, StageDef } from '../data/stages/types';
+import { getTechsByEra } from '../data/techTree';
 import { TOOLS, type ToolTier } from '../data/tools';
 import {
   createDefaultUpgrades,
@@ -29,7 +36,9 @@ import {
   UPGRADE_MAP,
 } from '../data/upgrades';
 import { createInitialDayNightState } from './dayNight';
+import { spawnCelebrationConfetti, spawnFloatingText } from './effects';
 import { computeDoctrineModifiers, resolveDominantPath } from './empire';
+import { getFacilityWorldPos } from './facilityPos';
 import { createInitialFeverState, getFeverMultipliers } from './fever';
 import {
   createInitialGridState,
@@ -57,6 +66,7 @@ import { consumeItem, getTotalItemCount, stashAllCarried } from './stack';
 import { getEffectiveMaxHp, getEffectiveWarmRadius } from './survival';
 import { computeTechBonuses } from './tech';
 import type {
+  CrewAssignment,
   FacilityState,
   GameState,
   Henchman,
@@ -65,6 +75,7 @@ import type {
   Raider,
   ResourceNodeState,
   RivalCampState,
+  SimCallbacks,
   Snowflake,
 } from './types';
 
@@ -108,12 +119,8 @@ function createInitialObstacles(stage: StageDef): ObstacleState[] {
   });
 }
 
-export function getFacilityMaxHp(def: Readonly<FacilityDef>): number {
-  const era = Math.max(1, def.unlockHqLevel);
-  if (def.kind === 'turret') {
-    return 160 + era * 35;
-  }
-  return 100 + era * 25;
+export function getFacilityMaxHp(def: Readonly<FacilityDef>, eraTier?: EraLevel): number {
+  return getFacilityTierStats(def, eraTier ?? def.unlockHqLevel).maxHp;
 }
 
 export function getFacilityRepairCost(def: Readonly<FacilityDef>): ItemCostMap {
@@ -128,10 +135,12 @@ export function getFacilityRepairCost(def: Readonly<FacilityDef>): ItemCostMap {
 function createInitialFacilities(stage: StageDef): Record<FacilityId, FacilityState> {
   const map = {} as Record<FacilityId, FacilityState>;
   for (const def of stage.facilities) {
-    const maxHp = getFacilityMaxHp(def);
+    const eraTier = def.unlockHqLevel;
+    const maxHp = getFacilityMaxHp(def, eraTier);
     map[def.id] = {
       id: def.id,
       built: false,
+      eraTier,
       paid: {},
       hp: maxHp,
       maxHp,
@@ -184,7 +193,7 @@ function createSnowflakes(stage: StageDef): Snowflake[] {
   return list;
 }
 
-export const CREW_PER_ERA_LIMIT = 5;
+export const CREW_PER_ERA_LIMIT = 4;
 
 const ERA_RECRUIT_NAMES: readonly string[] = [
   'コタロウ', 'サクラ', 'タケシ', 'ユキ', 'レン',
@@ -213,40 +222,237 @@ export function getMaxCrewForEra(hqLevel: number): number {
   return Math.max(1, Math.min(6, Math.floor(hqLevel))) * CREW_PER_ERA_LIMIT;
 }
 
-export function serializeCrewAssignment(a: Readonly<import('./types').CrewAssignment>): string {
+export interface CrewRoleBonuses {
+  readonly harvestSpeedMult: number;
+  readonly harvestYieldMult: number;
+  readonly attackDamageMult: number;
+  readonly maxHpMult: number;
+}
+
+export function getCrewRoleBonuses(assignment: Readonly<CrewAssignment>): CrewRoleBonuses {
+  if (assignment.kind === 'gather') {
+    return {
+      harvestSpeedMult: 1.35,
+      harvestYieldMult: 1.25,
+      attackDamageMult: 1.0,
+      maxHpMult: 1.0,
+    };
+  }
+  if (assignment.kind === 'defend') {
+    return {
+      harvestSpeedMult: 1.0,
+      harvestYieldMult: 1.0,
+      attackDamageMult: 1.45,
+      maxHpMult: 1.35,
+    };
+  }
+  return {
+    harvestSpeedMult: 1.0,
+    harvestYieldMult: 1.0,
+    attackDamageMult: 1.0,
+    maxHpMult: 1.0,
+  };
+}
+
+export function serializeCrewAssignment(a: Readonly<CrewAssignment>): string {
   if (a.kind === 'build_facility') return `build:${a.facilityId}`;
+  if (a.kind === 'operate') return `operate:${a.facilityId}`;
   return a.kind;
 }
 
-export function parseCrewAssignment(raw: string | undefined): import('./types').CrewAssignment {
-  if (!raw || raw === 'auto') return { kind: 'auto' };
-  if (raw === 'guard') return { kind: 'guard' };
+export function parseCrewAssignment(raw: string | undefined): CrewAssignment {
+  if (!raw || raw === 'auto' || raw === 'gather') return { kind: 'gather' };
+  if (raw === 'guard' || raw === 'defend') return { kind: 'defend' };
   if (raw === 'develop_hq') return { kind: 'develop_hq' };
+  if (raw.startsWith('operate:')) {
+    const fid = raw.slice('operate:'.length) as FacilityId;
+    if (getStage1FacilityDef(fid)) {
+      return { kind: 'operate', facilityId: fid };
+    }
+  }
   if (raw.startsWith('build:')) {
     const fid = raw.slice('build:'.length) as FacilityId;
     if (getStage1FacilityDef(fid)) {
       return { kind: 'build_facility', facilityId: fid };
     }
   }
-  return { kind: 'auto' };
+  return { kind: 'gather' };
+}
+
+export function getFacilityOperator(
+  state: Readonly<GameState>,
+  facilityId: FacilityId
+): Henchman | undefined {
+  return state.henchmen.find(
+    (h) => h.assignment.kind === 'operate' && h.assignment.facilityId === facilityId
+  );
+}
+
+export function isFacilityOperated(
+  state: Readonly<GameState>,
+  facilityId: FacilityId
+): boolean {
+  const fs = state.facilities[facilityId];
+  if (!fs?.built || fs.damaged) return false;
+  return Boolean(getFacilityOperator(state, facilityId));
 }
 
 export function setCrewAssignment(
   state: GameState,
   henchmanId: string,
-  assignment: import('./types').CrewAssignment
+  assignment: CrewAssignment
 ): boolean {
   const h = state.henchmen.find((c) => c.id === henchmanId);
   if (!h) return false;
+
+  if (assignment.kind === 'operate') {
+    const fs = state.facilities[assignment.facilityId];
+    if (!fs?.built) return false;
+    // Limit 1 dedicated operator per facility: cleanly release any previous operator
+    for (const other of state.henchmen) {
+      if (
+        other.id !== h.id &&
+        other.assignment.kind === 'operate' &&
+        other.assignment.facilityId === assignment.facilityId
+      ) {
+        other.assignment = { kind: 'gather' };
+        other.state = 'idle';
+      }
+    }
+  }
+
   h.assignment = assignment;
   h.targetNodeId = null;
   h.state = 'idle';
+
+  const nextMaxHp = getEffectiveMaxHp(state);
+  if (nextMaxHp > state.player.maxHp) {
+    state.player.hp += nextMaxHp - state.player.maxHp;
+  }
+  state.player.maxHp = nextMaxHp;
+  state.player.hp = Math.min(nextMaxHp, Math.max(1, state.player.hp));
   return true;
 }
 
-export function getCrewRecruitCost(state: Readonly<GameState>): ItemCostMap {
-  const idx = Math.max(0, state.recruitedCrewCount);
-  const era = state.hqLevel;
+export interface FacilityEraUpgradeCheck {
+  readonly ok: boolean;
+  readonly currentTier: EraLevel;
+  readonly nextTier: EraLevel | null;
+  readonly cost: ItemCostMap;
+  readonly lockedByEra: boolean;
+  readonly reason?: string;
+}
+
+export function canUpgradeFacilityEra(
+  state: Readonly<GameState>,
+  facilityId: FacilityId
+): FacilityEraUpgradeCheck {
+  const def = getStage1FacilityDef(facilityId);
+  const fs = state.facilities[facilityId];
+  if (!def || !fs || !fs.built) {
+    return {
+      ok: false,
+      currentTier: def?.unlockHqLevel ?? 1,
+      nextTier: null,
+      cost: {},
+      lockedByEra: false,
+      reason: '未建築',
+    };
+  }
+  const currentTier = Math.max(def.unlockHqLevel, fs.eraTier) as EraLevel;
+  if (currentTier >= 6) {
+    return {
+      ok: false,
+      currentTier,
+      nextTier: null,
+      cost: {},
+      lockedByEra: false,
+      reason: 'MAX (Era 6)',
+    };
+  }
+  const nextTier = (currentTier + 1) as EraLevel;
+  const cost = getFacilityEraUpgradeCost(def, nextTier);
+  if (fs.damaged) {
+    return {
+      ok: false,
+      currentTier,
+      nextTier,
+      cost,
+      lockedByEra: false,
+      reason: '破損中（先に修復）',
+    };
+  }
+  if (nextTier > state.hqLevel) {
+    return {
+      ok: false,
+      currentTier,
+      nextTier,
+      cost,
+      lockedByEra: true,
+      reason: `HQ Era ${nextTier} 到達で解禁`,
+    };
+  }
+  for (const [k, req] of Object.entries(cost)) {
+    if (typeof req !== 'number' || req <= 0) continue;
+    const itemId = k as ItemId;
+    const have = getTotalItemCount(state.inventory, state.player.carriedStack, itemId);
+    if (have < req) {
+      return {
+        ok: false,
+        currentTier,
+        nextTier,
+        cost,
+        lockedByEra: false,
+        reason: `${getItemDef(itemId).icon}${req} 不足`,
+      };
+    }
+  }
+  return { ok: true, currentTier, nextTier, cost, lockedByEra: false };
+}
+
+export function upgradeFacilityEra(
+  state: GameState,
+  facilityId: FacilityId,
+  cb?: SimCallbacks
+): boolean {
+  const check = canUpgradeFacilityEra(state, facilityId);
+  if (!check.ok || !check.nextTier) return false;
+  const def = getStage1FacilityDef(facilityId);
+  const fs = state.facilities[facilityId];
+  if (!def || !fs) return false;
+
+  for (const [k, req] of Object.entries(check.cost)) {
+    if (typeof req !== 'number' || req <= 0) continue;
+    consumeItem(state.player.carriedStack, state.inventory, k as ItemId, req);
+  }
+
+  const prevMaxHp = fs.maxHp;
+  fs.eraTier = check.nextTier;
+  const newMaxHp = getFacilityMaxHp(def, fs.eraTier);
+  fs.maxHp = newMaxHp;
+  fs.hp = Math.min(newMaxHp, fs.hp + Math.max(0, newMaxHp - prevMaxHp));
+  fs.buildPopAnim = 1;
+  state.groundCacheDirty = true;
+
+  const pos = getFacilityWorldPos(state, def);
+  const evolvedName = getFacilityEvolvedShortName(def, fs.eraTier);
+  cb?.onSfx?.('rankUp');
+  state.screenShake = Math.max(state.screenShake, 5);
+  spawnCelebrationConfetti(state, pos.x, pos.y - 16, 26);
+  spawnFloatingText(
+    state,
+    pos.x,
+    pos.y - 54,
+    `⬆️ ★Era ${fs.eraTier} ${evolvedName} に進化！`,
+    '#fde047',
+    1.22
+  );
+  cb?.onSave?.(state);
+  return true;
+}
+
+export function computeCrewRecruitCost(era: EraLevel, recruitedCrewCount: number): ItemCostMap {
+  const idx = Math.max(0, recruitedCrewCount);
   if (era === 1) {
     return { wood: 35 + idx * 15, meat: 12 + idx * 6 };
   }
@@ -265,6 +471,10 @@ export function getCrewRecruitCost(state: Readonly<GameState>): ItemCostMap {
   return { scrap: 320 + idx * 30, ice: 160 + idx * 20, cash: 28000 + idx * 3500 };
 }
 
+export function getCrewRecruitCost(state: Readonly<GameState>): ItemCostMap {
+  return computeCrewRecruitCost(state.hqLevel, state.recruitedCrewCount);
+}
+
 export function canRecruitCrew(state: Readonly<GameState>): {
   ok: boolean;
   reason?: string;
@@ -278,7 +488,7 @@ export function canRecruitCrew(state: Readonly<GameState>): {
   if (state.hqLevel === 1) {
     return {
       ok: false,
-      reason: 'Era 1（原始）の仲間は雪原の氷から最大5人まで救出できます',
+      reason: 'Era 1（原始）の仲間は雪原の氷から最大4人まで救出できます',
       cost,
       current,
       cap,
@@ -287,7 +497,7 @@ export function canRecruitCrew(state: Readonly<GameState>): {
   if (current >= cap) {
     return {
       ok: false,
-      reason: `Era ${state.hqLevel} の部下上限（${cap}人）に到達！次の時代で+5人解放`,
+      reason: `Era ${state.hqLevel} の部下上限（${cap}人）に到達！次の時代で+4人解放`,
       cost,
       current,
       cap,
@@ -303,10 +513,14 @@ export function canRecruitCrew(state: Readonly<GameState>): {
   return { ok: true, cost, current, cap };
 }
 
-export function spawnRecruitedCrewWorker(state: GameState, recruitIndex: number): Henchman | null {
+export function spawnRecruitedCrewWorker(
+  state: GameState,
+  recruitIndex: number,
+  ignoreCap = false
+): Henchman | null {
   const id = `recruit_${recruitIndex}`;
   if (state.henchmen.some((h) => h.id === id)) return null;
-  if (state.henchmen.length >= getMaxCrewForEra(state.hqLevel)) return null;
+  if (!ignoreCap && state.henchmen.length >= getMaxCrewForEra(state.hqLevel)) return null;
   const tech = computeTechBonuses(state.unlockedTechIds);
   const allyId = ERA_RECRUIT_ALLIES[recruitIndex % ERA_RECRUIT_ALLIES.length];
   const allyDef = ALLIES[allyId];
@@ -320,7 +534,7 @@ export function spawnRecruitedCrewWorker(state: GameState, recruitIndex: number)
     allyId,
     name,
     role: 'hauler',
-    assignment: { kind: 'auto' },
+    assignment: { kind: 'gather' },
     x: spawnX,
     y: spawnY,
     homeX: state.stage.hqX,
@@ -359,10 +573,14 @@ export function recruitCrewMember(state: GameState): Henchman | null {
   return spawned;
 }
 
-export function spawnRescuedSurvivorWorker(state: GameState, surv: FrozenSurvivorState): void {
+export function spawnRescuedSurvivorWorker(
+  state: GameState,
+  surv: FrozenSurvivorState,
+  ignoreCap = false
+): void {
   const workerId = `rescued_${surv.id}`;
   if (state.henchmen.some((h) => h.id === workerId)) return;
-  if (state.henchmen.length >= getMaxCrewForEra(state.hqLevel)) return;
+  if (!ignoreCap && state.henchmen.length >= getMaxCrewForEra(state.hqLevel)) return;
   const tech = computeTechBonuses(state.unlockedTechIds);
   const allyDef = ALLIES[surv.allyId];
   state.henchmen.push({
@@ -370,7 +588,7 @@ export function spawnRescuedSurvivorWorker(state: GameState, surv: FrozenSurvivo
     allyId: surv.allyId,
     name: surv.name,
     role: 'hauler',
-    assignment: { kind: 'auto' },
+    assignment: { kind: 'gather' },
     x: surv.x,
     y: surv.y,
     homeX: state.stage.hqX,
@@ -392,26 +610,31 @@ export function spawnRescuedSurvivorWorker(state: GameState, surv: FrozenSurvivo
   });
 }
 
-export function spawnHenchmanForFacility(state: GameState, facilityId: FacilityId): void {
+export function spawnHenchmanForFacility(
+  state: GameState,
+  facilityId: FacilityId,
+  ignoreCap = false
+): void {
   const def = getStage1FacilityDef(facilityId);
   if (!def || (def.kind !== 'henchman' && def.kind !== 'bodyguard')) return;
   if (state.henchmen.some((h) => h.id === facilityId)) return;
-  if (state.henchmen.length >= getMaxCrewForEra(state.hqLevel)) return;
+  if (!ignoreCap && state.henchmen.length >= getMaxCrewForEra(state.hqLevel)) return;
 
   const allyDef = (def.allyId ? ALLIES[def.allyId] : undefined) ?? getAllyByFacilityId(facilityId);
   const role = def.kind === 'bodyguard' ? 'bodyguard' : 'hauler';
   const tech = computeTechBonuses(state.unlockedTechIds);
+  const pos = getFacilityWorldPos(state, def);
 
   const h: Henchman = {
     id: facilityId,
     allyId: allyDef?.id ?? 'ally_pochi',
     name: allyDef?.name ?? def.npcName ?? '子分',
     role,
-    assignment: role === 'bodyguard' ? { kind: 'guard' } : { kind: 'auto' },
-    x: def.padX,
-    y: def.padY,
-    homeX: def.padX,
-    homeY: def.padY,
+    assignment: role === 'bodyguard' ? { kind: 'defend' } : { kind: 'gather' },
+    x: pos.padX,
+    y: pos.padY,
+    homeX: pos.padX,
+    homeY: pos.padY,
     vx: 0,
     vy: 0,
     facing: 1,
@@ -429,6 +652,8 @@ export function spawnHenchmanForFacility(state: GameState, facilityId: FacilityI
   };
   state.henchmen.push(h);
 }
+
+export { getFacilityEvolvedName, getFacilityEvolvedShortName };
 
 export function createRaiderEntity(
   state: GameState,
@@ -662,39 +887,68 @@ export function hydrateStateFromSave(
       if (rescuedSet.has(surv.id)) {
         surv.rescued = true;
         surv.thawProgress = 1;
-        spawnRescuedSurvivorWorker(state, surv);
+        spawnRescuedSurvivorWorker(state, surv, true);
       }
+    }
+    // Preserve legacy 5th Era 1 survivor ('surv_5') from pre-4/era saves without deleting crew
+    if (rescuedSet.has('surv_5')) {
+      spawnRescuedSurvivorWorker(
+        state,
+        {
+          id: 'surv_5',
+          name: 'キチ',
+          allyId: 'ally_pochi',
+          capColor: '#38bdf8',
+          x: state.stage.hqX,
+          y: state.stage.hqY + 64,
+          requiredSectorId: 'sec_r1_n',
+          minTutorialStep: 7,
+          thawProgress: 1,
+          rescued: true,
+        },
+        true
+      );
     }
   }
 
   for (const def of stage.facilities) {
     const saved = save.facilities[def.id];
-    if (!saved) continue;
     const fs = state.facilities[def.id];
+    const pos = getFacilityWorldPos(state, def);
+    fs.cashPileX = pos.x + 52;
+    fs.cashPileY = pos.y + 32;
+    if (!saved) continue;
     fs.built = saved.built;
+    fs.eraTier = Math.max(def.unlockHqLevel, Math.min(6, saved.eraTier ?? def.unlockHqLevel)) as EraLevel;
+    fs.maxHp = getFacilityMaxHp(def, fs.eraTier);
     fs.damaged = Boolean(saved.damaged && saved.built);
     fs.hp = fs.damaged ? 0 : fs.maxHp;
     fs.paid = { ...saved.paid };
     fs.pendingCash = saved.pendingCash;
     fs.pendingWood = saved.pendingWood;
     if (fs.built && (def.kind === 'henchman' || def.kind === 'bodyguard')) {
-      spawnHenchmanForFacility(state, def.id);
+      spawnHenchmanForFacility(state, def.id, true);
     }
   }
 
-  // Restore recruited Era crew (respecting 5-per-Era limit)
+  // Restore recruited Era crew without deleting existing over-cap crew from older saves
   const recruited = Math.max(0, Math.floor(save.recruitedCrewCount ?? 0));
   state.recruitedCrewCount = recruited;
   for (let i = 0; i < recruited; i++) {
-    spawnRecruitedCrewWorker(state, i);
+    spawnRecruitedCrewWorker(state, i, true);
   }
 
-  // Restore explicit player-assigned crew roles
+  // Restore explicit player-assigned crew roles (migrating legacy 'auto'/'guard' cleanly)
   if (save.crewAssignments) {
     for (const h of state.henchmen) {
       const raw = save.crewAssignments[h.id];
       if (raw) {
-        h.assignment = parseCrewAssignment(raw);
+        const parsed = parseCrewAssignment(raw);
+        if (parsed.kind === 'operate' && !state.facilities[parsed.facilityId]?.built) {
+          h.assignment = { kind: 'gather' };
+        } else {
+          h.assignment = parsed;
+        }
       }
     }
   }
@@ -714,6 +968,7 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
     const fs = state.facilities[def.id];
     facilities[def.id] = {
       built: fs.built,
+      ...(fs.eraTier > def.unlockHqLevel ? { eraTier: fs.eraTier } : {}),
       ...(fs.damaged && fs.built ? { damaged: true } : {}),
       paid: { ...fs.paid },
       pendingCash: fs.pendingCash,
@@ -731,7 +986,7 @@ export function serializeStateToSave(state: Readonly<GameState>): SaveSchemaV2 {
   const crewAssignments: Record<string, string> = {};
   for (const h of state.henchmen) {
     const encoded = serializeCrewAssignment(h.assignment);
-    if (encoded !== 'auto') {
+    if (encoded !== 'gather') {
       crewAssignments[h.id] = encoded;
     }
   }
@@ -798,14 +1053,17 @@ export function getActiveHeatSources(state: Readonly<GameState>): HeatSource[] {
     },
   ];
 
-  // Built secondary heat sources (e.g. Cooking Hearth, Orbital Beacon)
+  // Built secondary heat sources (e.g. Cooking Hearth, Orbital Beacon) scaled by eraTier & operator
   for (const def of state.stage.facilities) {
-    if (!def.heatRadiusTiles || !state.facilities[def.id]?.built) continue;
-    const t = worldToTile(state.grid.origin, def.x, def.y);
+    const fs = state.facilities[def.id];
+    if (!def.heatRadiusTiles || !fs?.built || fs.damaged) continue;
+    const pos = getFacilityWorldPos(state, def);
+    const t = worldToTile(state.grid.origin, pos.x, pos.y);
+    const stats = getFacilityTierStats(def, fs.eraTier, isFacilityOperated(state, def.id));
     sources.push({
       tx: t.tx,
       ty: t.ty,
-      radiusTiles: def.heatRadiusTiles,
+      radiusTiles: stats.heatRadiusTiles,
       intensity: Math.max(0.5, intensity),
     });
   }
@@ -827,14 +1085,72 @@ export function getHarvestYieldMultiplier(state: Readonly<GameState>): number {
   return getBaseHarvestYieldMultiplier(state.upgrades.carry) * tech.harvestYieldMult * doc.carryCapacityMult;
 }
 
+function getHousingCrewAuraBonus(state: Readonly<GameState>): number {
+  let bonus = 0;
+  for (const id of ['straw_tent_1', 'straw_tent_2'] as const) {
+    const fs = state.facilities[id];
+    if (!fs?.built || fs.damaged) continue;
+    const def = getStage1FacilityDef(id);
+    if (!def) continue;
+    bonus += getFacilityTierStats(def, fs.eraTier, isFacilityOperated(state, id)).housingCrewAuraBonus;
+  }
+  return bonus;
+}
+
+function getAllyPostBonuses(state: Readonly<GameState>): { speedBonus: number; combatBonus: number } {
+  let speedBonus = 0;
+  let combatBonus = 0;
+  for (const def of state.stage.facilities) {
+    if (def.kind !== 'henchman' && def.kind !== 'bodyguard') continue;
+    const fs = state.facilities[def.id];
+    if (!fs?.built || fs.damaged) continue;
+    const stats = getFacilityTierStats(def, fs.eraTier, isFacilityOperated(state, def.id));
+    speedBonus += stats.postAllySpeedBonus;
+    combatBonus += stats.postAllyCombatBonus;
+  }
+  return { speedBonus, combatBonus };
+}
+
+export function getAllyCombatMultiplier(state: Readonly<GameState>): number {
+  return 1 + getAllyPostBonuses(state).combatBonus;
+}
+
+export function getFeverGainMultiplier(state: Readonly<GameState>): number {
+  const doc = computeDoctrineModifiers(state.empire);
+  let totemBonus = 0;
+  const totemFs = state.facilities.ancestral_totem;
+  if (totemFs?.built && !totemFs.damaged) {
+    const totemDef = getStage1FacilityDef('ancestral_totem');
+    if (totemDef) {
+      totemBonus = getFacilityTierStats(
+        totemDef,
+        totemFs.eraTier,
+        isFacilityOperated(state, 'ancestral_totem')
+      ).totemFeverGainBonus;
+    }
+  }
+  return doc.feverGainMult * (1 + totemBonus);
+}
+
 export function getFortressAutoSpeedMult(state: Readonly<GameState>): number {
   const tech = computeTechBonuses(state.unlockedTechIds);
-  const hasHearth = Boolean(state.facilities.cooking_hearth?.built);
-  const hasOrbital = Boolean(state.facilities.orbital_beacon?.built);
+  let hearthMult = 1.0;
+  const hearthFs = state.facilities.cooking_hearth;
+  if (hearthFs?.built && !hearthFs.damaged) {
+    const hearthDef = getStage1FacilityDef('cooking_hearth');
+    const bonus = hearthDef
+      ? getFacilityTierStats(hearthDef, hearthFs.eraTier, isFacilityOperated(state, 'cooking_hearth'))
+          .hearthAutoSpeedBonus
+      : 0.2;
+    hearthMult = 1 + bonus;
+  }
+  const hasOrbital = Boolean(state.facilities.orbital_beacon?.built && !state.facilities.orbital_beacon?.damaged);
+  const housingMult = 1 + getHousingCrewAuraBonus(state);
   return (
     getBaseFortressAutoSpeedMult(state.upgrades.carry) *
     tech.autoGeneratorSpeedMult *
-    (hasHearth ? 1.2 : 1.0) *
+    hearthMult *
+    housingMult *
     (hasOrbital ? 1.25 : 1.0)
   );
 }
@@ -849,7 +1165,16 @@ export function getPlayerSpeed(state: Readonly<GameState>): number {
 export function getHenchmanSpeed(state: Readonly<GameState>, speedMult = 1): number {
   const tech = computeTechBonuses(state.unlockedTechIds);
   const doc = computeDoctrineModifiers(state.empire);
-  return getBaseHenchmanSpeed(state.upgrades.speed) * speedMult * tech.crewSpeedMult * doc.crewSpeedMult;
+  const housingMult = 1 + getHousingCrewAuraBonus(state);
+  const postSpeedMult = 1 + getAllyPostBonuses(state).speedBonus * 0.4;
+  return (
+    getBaseHenchmanSpeed(state.upgrades.speed) *
+    speedMult *
+    tech.crewSpeedMult *
+    doc.crewSpeedMult *
+    housingMult *
+    postSpeedMult
+  );
 }
 
 export function getHarvestPower(state: Readonly<GameState>): number {
@@ -858,6 +1183,17 @@ export function getHarvestPower(state: Readonly<GameState>): number {
   const tool = TOOLS[tech.toolTier];
   const fever = getFeverMultipliers(state.fever, doc.bossTimeIncomeMult);
   const era6FeverBoost = state.hqLevel >= 6 && fever.active ? 1.25 : 1;
+  let workshopMult = 1;
+  const wsFs = state.facilities.stone_workshop;
+  if (wsFs?.built && !wsFs.damaged) {
+    const wsDef = getStage1FacilityDef('stone_workshop');
+    if (wsDef) {
+      workshopMult =
+        1 +
+        getFacilityTierStats(wsDef, wsFs.eraTier, isFacilityOperated(state, 'stone_workshop'))
+          .workshopHarvestBonus;
+    }
+  }
   return (
     getBaseHarvestPower(state.upgrades.power) *
     tool.harvestPowerMult *
@@ -866,6 +1202,7 @@ export function getHarvestPower(state: Readonly<GameState>): number {
     doc.toolEfficiencyMult *
     fever.harvestMult *
     era6FeverBoost *
+    workshopMult *
     tech.globalAllBonusMult
   );
 }
@@ -903,14 +1240,32 @@ export function getPlayerAttackDamage(state: Readonly<GameState>): number {
 }
 
 export function getIncomeMultiplier(state: Readonly<GameState>): number {
-  const hasVault = Boolean(state.facilities.gold_vault?.built);
-  const hasNeoExchange = Boolean(state.facilities.neo_stock_exchange?.built);
+  const vaultFs = state.facilities.gold_vault;
+  const neoFs = state.facilities.neo_stock_exchange;
+  const hasVault = Boolean(vaultFs?.built && !vaultFs.damaged);
+  const hasNeoExchange = Boolean(neoFs?.built && !neoFs.damaged);
+
+  // Additional +4%/tier global income bonus above base unlock tier for Gold Vault & Neo Stock Exchange
+  let extraGlobalBonus = 0;
+  if (hasVault && vaultFs) {
+    const vDef = getStage1FacilityDef('gold_vault');
+    if (vDef && vaultFs.eraTier > vDef.unlockHqLevel) {
+      extraGlobalBonus += (vaultFs.eraTier - vDef.unlockHqLevel) * 0.04;
+    }
+  }
+  if (hasNeoExchange && neoFs) {
+    const nDef = getStage1FacilityDef('neo_stock_exchange');
+    if (nDef && neoFs.eraTier > nDef.unlockHqLevel) {
+      extraGlobalBonus += (neoFs.eraTier - nDef.unlockHqLevel) * 0.04;
+    }
+  }
+
   const tech = computeTechBonuses(state.unlockedTechIds);
   const doc = computeDoctrineModifiers(state.empire);
   const fever = getFeverMultipliers(state.fever, doc.bossTimeIncomeMult);
   const era6FeverBoost = state.hqLevel >= 6 && fever.active ? 1.25 : 1;
   return (
-    getBaseIncomeMultiplier(state.upgrades.income, hasVault, hasNeoExchange) *
+    (getBaseIncomeMultiplier(state.upgrades.income, hasVault, hasNeoExchange) + extraGlobalBonus) *
     tech.shopIncomeMult *
     doc.shopIncomeMult *
     fever.incomeMult *
@@ -923,16 +1278,93 @@ export function getWarmRadius(state: Readonly<GameState>): number {
   return getEffectiveWarmRadius(state);
 }
 
+export interface EraRequirementStatus {
+  readonly era: EraLevel;
+  readonly unlockedSectors: number;
+  readonly requiredSectors: number;
+  readonly sectorsOk: boolean;
+  readonly upgradedFacilities: number;
+  readonly requiredUpgradedFacilities: number;
+  readonly facilitiesOk: boolean;
+  readonly eraTechsUnlocked: number;
+  readonly requiredEraTechs: number;
+  readonly techsOk: boolean;
+  readonly allMet: boolean;
+}
+
+export const ERA_PROGRESSION_MILESTONES: Readonly<
+  Record<
+    2 | 3 | 4 | 5 | 6,
+    { readonly sectors: number; readonly upgradedFacilities: number; readonly eraTechs: number }
+  >
+> = {
+  2: { sectors: 13, upgradedFacilities: 3, eraTechs: 1 },
+  3: { sectors: 20, upgradedFacilities: 6, eraTechs: 1 },
+  4: { sectors: 27, upgradedFacilities: 9, eraTechs: 1 },
+  5: { sectors: 33, upgradedFacilities: 12, eraTechs: 1 },
+  6: { sectors: 38, upgradedFacilities: 15, eraTechs: 2 },
+};
+
+export function getEraRequirements(state: Readonly<GameState>): EraRequirementStatus {
+  const era = state.hqLevel;
+  if (era === 1) {
+    const req1 = checkEra2Requirements(state);
+    return {
+      era: 1,
+      unlockedSectors: req1.sectors,
+      requiredSectors: 8,
+      sectorsOk: req1.sectorsOk,
+      upgradedFacilities: state.stage.facilities.filter((f) => state.facilities[f.id].built).length,
+      requiredUpgradedFacilities: 0,
+      facilitiesOk: true,
+      eraTechsUnlocked: req1.primitiveTechs,
+      requiredEraTechs: 4,
+      techsOk: req1.techsOk,
+      allMet: req1.allMet,
+    };
+  }
+
+  const gate = ERA_PROGRESSION_MILESTONES[era];
+  const unlockedSectors = state.grid.unlockedSectorIds.length;
+  const upgradedFacilities = state.stage.facilities.filter((f) => {
+    const fs = state.facilities[f.id];
+    return fs.built && fs.eraTier >= era;
+  }).length;
+  const eraTechIds = getTechsByEra(era).map((t) => t.id);
+  const eraTechsUnlocked = eraTechIds.filter((id) => state.unlockedTechIds.includes(id)).length;
+
+  const sectorsOk = unlockedSectors >= gate.sectors;
+  const facilitiesOk = upgradedFacilities >= gate.upgradedFacilities;
+  const techsOk = eraTechsUnlocked >= gate.eraTechs;
+
+  return {
+    era,
+    unlockedSectors,
+    requiredSectors: gate.sectors,
+    sectorsOk,
+    upgradedFacilities,
+    requiredUpgradedFacilities: gate.upgradedFacilities,
+    facilitiesOk,
+    eraTechsUnlocked,
+    requiredEraTechs: gate.eraTechs,
+    techsOk,
+    allMet: sectorsOk && facilitiesOk && techsOk,
+  };
+}
+
 export function isHqUpgradeReadyToShow(state: Readonly<GameState>): boolean {
   if (state.hqLevel === 1) {
     return checkEra2Requirements(state).allMet;
   }
   if (state.hqLevel >= state.stage.hqEras.length) {
-    // Era 6 Apex Project: Neo-Empire Crown Monument (playable 30-min climax before Victory!)
     const hqDef = getStage1HqDef(state.hqLevel);
-    return !state.victoryShown && Object.keys(hqDef.upgradeCost).length > 0;
+    return (
+      !state.victoryShown &&
+      Object.keys(hqDef.upgradeCost).length > 0 &&
+      getEraRequirements(state).allMet
+    );
   }
-  return true;
+  return getEraRequirements(state).allMet;
 }
 
 export function getRemainingCost(
@@ -976,6 +1408,7 @@ export function isSectorVisibleNow(
   state: Readonly<GameState>,
   sector: Readonly<SectorDef>
 ): boolean {
+  if ((sector.minEra ?? 1) > state.hqLevel) return false;
   if (!isSectorUnlockable(state.grid, sector)) return false;
   if (state.hqLevel > 1) return true;
   const step = state.primitive.tutorialStep;
@@ -1159,13 +1592,14 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
     if (step === 2) {
       const tent1 = state.stage.facilities.find((f) => f.id === 'straw_tent_1');
       if (tent1 && !state.facilities.straw_tent_1.built) {
+        const pos = getFacilityWorldPos(state, tent1);
         const rem = getRemainingCost(tent1.cost, state.facilities.straw_tent_1.paid);
         const needW = rem.wood ?? 0;
         if (haveWood >= needW) {
           return {
             label: `③ わらテント①の枠に立って建てよう！(🪵${needW})`,
-            targetX: tent1.padX,
-            targetY: tent1.padY,
+            targetX: pos.padX,
+            targetY: pos.padY,
             kind: 'build',
           };
         }
@@ -1185,13 +1619,14 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
     if (step === 3) {
       const camp = state.stage.facilities.find((f) => f.id === 'branch_camp');
       if (camp && !state.facilities.branch_camp.built) {
+        const pos = getFacilityWorldPos(state, camp);
         const rem = getRemainingCost(camp.cost, state.facilities.branch_camp.paid);
         const needW = rem.wood ?? 0;
         if (haveWood >= Math.min(needW, 4)) {
           return {
             label: `④ 枝拾い小屋を建てて薪集めを自動化しよう (残り🪵${needW})`,
-            targetX: camp.padX,
-            targetY: camp.padY,
+            targetX: pos.padX,
+            targetY: pos.padY,
             kind: 'build',
           };
         }
@@ -1238,14 +1673,15 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
     if (step === 5) {
       const quarry = state.stage.facilities.find((f) => f.id === 'stone_quarry');
       if (quarry && !state.facilities.stone_quarry.built) {
+        const pos = getFacilityWorldPos(state, quarry);
         const rem = getRemainingCost(quarry.cost, state.facilities.stone_quarry.paid);
         const needS = rem.stone ?? 0;
         const needW = rem.wood ?? 0;
         if ((needS > 0 && haveStone >= Math.min(needS, 3)) || (needW > 0 && haveWood >= Math.min(needW, 5))) {
           return {
             label: `⑥ 石切り場に資材を運んで建てよう！(🪵${needW} 🪨${needS})`,
-            targetX: quarry.padX,
-            targetY: quarry.padY,
+            targetX: pos.padX,
+            targetY: pos.padY,
             kind: 'build',
           };
         }
@@ -1361,6 +1797,7 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
   );
 
   for (const f of unlockedUnbuilt) {
+    const pos = getFacilityWorldPos(state, f);
     const rem = getRemainingCost(f.cost, state.facilities[f.id].paid);
     for (const [k, need] of Object.entries(rem)) {
       if (typeof need !== 'number' || need <= 0) continue;
@@ -1368,15 +1805,15 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
       if (have >= Math.min(need, k === 'cash' ? 15 : 3)) {
         return {
           label: `${f.shortName}を建設しよう`,
-          targetX: f.padX,
-          targetY: f.padY,
+          targetX: pos.padX,
+          targetY: pos.padY,
           kind: 'build',
         };
       }
     }
   }
 
-  // 4. HQ Era Upgrade / Era 6 Crown Monument
+  // 4. HQ Era Upgrade / Era 6 Crown Monument (when Era milestones are met)
   if (isHqUpgradeReadyToShow(state)) {
     const hqDef = getStage1HqDef(state.hqLevel);
     const rem = getRemainingCost(hqDef.upgradeCost, state.hqPaid);
@@ -1395,6 +1832,47 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
           kind: 'hq',
         };
       }
+    }
+  }
+
+  // 4b. Era 2..6 Progression Milestones guide (sectors / facility era upgrades / era tech)
+  if (state.hqLevel >= 2 && !state.victoryShown) {
+    const req = getEraRequirements(state);
+    if (!req.sectorsOk) {
+      const nextSec = state.grid.sectors.find((s) => isSectorVisibleNow(state, s));
+      if (nextSec) {
+        const pad = getSectorPadWorldPos(state.grid, nextSec);
+        return {
+          label: `🗺️ 領土を開拓しよう（${req.unlockedSectors}/${req.requiredSectors}区画）: ${nextSec.name}`,
+          targetX: pad.x,
+          targetY: pad.y,
+          kind: 'obstacle',
+        };
+      }
+    }
+    if (!req.facilitiesOk) {
+      const upgradable = state.stage.facilities.find((f) => {
+        const fs = state.facilities[f.id];
+        return fs.built && !fs.damaged && fs.eraTier < state.hqLevel;
+      });
+      if (upgradable) {
+        const pos = getFacilityWorldPos(state, upgradable);
+        const curName = getFacilityEvolvedShortName(upgradable, state.facilities[upgradable.id].eraTier);
+        return {
+          label: `⬆️ 施設をタップしてEra ${state.hqLevel}へ進化（${req.upgradedFacilities}/${req.requiredUpgradedFacilities}）: ${curName}`,
+          targetX: pos.x,
+          targetY: pos.y,
+          kind: 'build',
+        };
+      }
+    }
+    if (!req.techsOk) {
+      return {
+        label: `🔬 Era ${state.hqLevel} の文明技術を研究しよう（${req.eraTechsUnlocked}/${req.requiredEraTechs}）`,
+        targetX: state.stage.hqX,
+        targetY: state.stage.hqY,
+        kind: 'tech',
+      };
     }
   }
 
@@ -1428,6 +1906,7 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
   // 7. Missing resource for next facility or HQ upgrade
   if (unlockedUnbuilt.length > 0) {
     const f = unlockedUnbuilt[0];
+    const pos = getFacilityWorldPos(state, f);
     const rem = getRemainingCost(f.cost, state.facilities[f.id].paid);
     const missingEntry = Object.entries(rem).find(([k, need]) => {
       if (typeof need !== 'number' || need <= 0 || k === 'cash') return false;
@@ -1447,8 +1926,8 @@ export function getNextObjective(state: Readonly<GameState>): ObjectiveHint {
     }
     return {
       label: `次の目標: ${f.shortName}`,
-      targetX: f.padX,
-      targetY: f.padY,
+      targetX: pos.padX,
+      targetY: pos.padY,
       kind: 'build',
     };
   }

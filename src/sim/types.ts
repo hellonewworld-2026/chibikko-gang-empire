@@ -20,6 +20,7 @@ import type { PrimitiveProgressState } from './primitive';
 export interface FacilityState {
   id: FacilityId;
   built: boolean;
+  eraTier: EraLevel;
   paid: Partial<Record<ItemId, number>>;
   hp: number;
   maxHp: number;
@@ -163,8 +164,9 @@ export interface Customer {
 }
 
 export type CrewAssignment =
-  | { readonly kind: 'auto' }
-  | { readonly kind: 'guard' }
+  | { readonly kind: 'gather' }
+  | { readonly kind: 'defend' }
+  | { readonly kind: 'operate'; readonly facilityId: FacilityId }
   | { readonly kind: 'build_facility'; readonly facilityId: FacilityId }
   | { readonly kind: 'develop_hq' };
 
@@ -194,6 +196,7 @@ export interface Henchman {
     | 'harvest'
     | 'collect_cash'
     | 'collect_hut'
+    | 'operate_facility'
     | 'stoke_fire'
     | 'build_assist'
     | 'return_wood'

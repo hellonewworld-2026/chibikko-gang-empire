@@ -17,6 +17,7 @@ import {
 import { getTotalItemCount } from '../sim/stack';
 import {
   checkBossUpgradeEligibility,
+  getEraRequirements,
   getNextObjective,
   getPlayerToolTier,
 } from '../sim/state';
@@ -266,13 +267,17 @@ export function syncHud(
   }
 
   hud.elDayNight.textContent = `${dn.icon} ${dn.label}`;
-  hud.elCrew.textContent = `${state.henchmen.length}/${popCap}人（各時代5人）`;
-  hud.elSectors.textContent = `${state.grid.unlockedSectorIds.length}/${ERA2_MIN_SECTORS}区画`;
+  hud.elCrew.textContent = `${state.henchmen.length}/${popCap}人（各時代4人）`;
+  const sectorTarget = isEra1 ? ERA2_MIN_SECTORS : state.grid.sectors.length;
+  hud.elSectors.textContent = `${state.grid.unlockedSectorIds.length}/${sectorTarget}区画`;
 
-  hud.elEra2ReqRow.classList.toggle('hidden', !isEra1);
+  hud.elEra2ReqRow.classList.toggle('hidden', state.victoryShown);
   if (isEra1) {
     const req = checkEra2Requirements(state);
     hud.elEra2Req.textContent = `🔥${req.bonfireLevel}/${ERA2_MIN_BONFIRE} 👥${req.population}/${ERA2_MIN_POP} 🔬${req.primitiveTechs}/4 ${req.chieftainOk ? '👑済' : '⚔️未'}`;
+  } else if (!state.victoryShown) {
+    const req = getEraRequirements(state);
+    hud.elEra2Req.textContent = `🗺️${req.unlockedSectors}/${req.requiredSectors} ⬆️${req.upgradedFacilities}/${req.requiredUpgradedFacilities} 🔬${req.eraTechsUnlocked}/${req.requiredEraTechs}`;
   }
 
   // Slim Survival Bars

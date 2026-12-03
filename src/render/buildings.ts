@@ -1,8 +1,14 @@
 import type { SpriteAssetManager } from '../core/assets';
 import { DOCTRINES } from '../data/doctrines';
+import {
+  getFacilityEvolvedShortName,
+  getFacilityEvolvedSpriteId,
+  getFacilityTierStats,
+} from '../data/facilityUpgrades';
 import { getItemDef, type CarryItemId, type ItemCostMap, type ItemId } from '../data/items';
 import { getStage1HqDef } from '../data/stages/stage1_snowlot';
 import type { FacilityDef } from '../data/stages/types';
+import { getFacilityWorldPos } from '../sim/facilityPos';
 import {
   getEffectiveSectorCost,
   getSectorPadWorldPos,
@@ -11,9 +17,11 @@ import {
 import { getBonfireUpgradeCost, type FrozenSurvivorState } from '../sim/primitive';
 import { getTotalItemCount } from '../sim/stack';
 import {
+  canUpgradeFacilityEra,
   getFacilityRepairCost,
   getPlayerToolTier,
   getRemainingCost,
+  isFacilityOperated,
   isFacilityUnlockedNow,
   isHqUpgradeReadyToShow,
   isSectorVisibleNow,
@@ -75,19 +83,21 @@ export function drawConstructionPads(
   // Unlocked unbuilt facility pads + Damaged facility repair pads
   for (const def of state.stage.facilities) {
     const fs = state.facilities[def.id];
+    const pos = getFacilityWorldPos(state, def);
     if (fs.built) {
       if (fs.damaged) {
         const repairCost = getFacilityRepairCost(def);
         const rem = getRemainingCost(repairCost, fs.repairPaid);
         const progress = computeCostProgress(repairCost, fs.repairPaid);
-        drawSinglePad(ctx, state, def.padX, def.padY, `🔧 修復:${def.shortName}`, rem, progress, pulse, '#ea580c', 'facility');
+        const shortName = getFacilityEvolvedShortName(def, fs.eraTier);
+        drawSinglePad(ctx, state, pos.padX, pos.padY, `🔧 修復:${shortName}`, rem, progress, pulse, '#ea580c', 'facility');
       }
       continue;
     }
     if (!isFacilityUnlockedNow(state, def)) continue;
     const rem = getRemainingCost(def.cost, fs.paid);
     const progress = computeCostProgress(def.cost, fs.paid);
-    drawSinglePad(ctx, state, def.padX, def.padY, def.shortName, rem, progress, pulse, def.color, 'facility');
+    drawSinglePad(ctx, state, pos.padX, pos.padY, def.shortName, rem, progress, pulse, def.color, 'facility');
   }
 
   // Era 1 Bonfire Upgrade Pad (Lv 1 -> Lv 5, unmistakable label from Step 6+)
@@ -489,30 +499,140 @@ export function drawFrozenSurvivor(
   ctx.restore();
 }
 
+function drawEraFoundationAccent(
+  ctx: CanvasRenderingContext2D,
+  eraTier: number,
+  time: number
+): void {
+  if (eraTier === 2) {
+    // Ancient dressed limestone plinth + bronze corners
+    ctx.fillStyle = '#d6cfc2';
+    ctx.strokeStyle = '#78716c';
+    ctx.lineWidth = 1.6;
+    roundRectPath(ctx, -40, 6, 80, 14, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(-37, 8, 6, 10);
+    ctx.fillRect(31, 8, 6, 10);
+  } else if (eraTier === 3) {
+    // Medieval stone parapet + waving royal pennant
+    ctx.fillStyle = '#94a3b8';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.6;
+    roundRectPath(ctx, -42, 6, 84, 15, 5);
+    ctx.fill();
+    ctx.stroke();
+    // Pennant pole on left corner
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-36, 6);
+    ctx.lineTo(-36, -34);
+    ctx.stroke();
+    const wave = Math.sin(time * 4) * 2.5;
+    ctx.fillStyle = '#1d4ed8';
+    ctx.beginPath();
+    ctx.moveTo(-35, -34);
+    ctx.lineTo(-17, -29 + wave);
+    ctx.lineTo(-35, -24);
+    ctx.closePath();
+    ctx.fill();
+  } else if (eraTier === 4) {
+    // Early-Modern red brick foundation + brass steam pipe
+    ctx.fillStyle = '#9a3412';
+    ctx.strokeStyle = '#431407';
+    ctx.lineWidth = 1.6;
+    roundRectPath(ctx, -43, 6, 86, 15, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fdba74';
+    ctx.fillRect(-38, 10, 76, 2.5);
+    // Brass steam exhaust pipe
+    ctx.fillStyle = '#b45309';
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 1.4;
+    roundRectPath(ctx, 31, -28, 7, 36, 3);
+    ctx.fill();
+    ctx.stroke();
+  } else if (eraTier === 5) {
+    // Modern dark titanium pedestal + glowing cyan neon strip
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.6;
+    roundRectPath(ctx, -44, 5, 88, 16, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#38bdf8';
+    roundRectPath(ctx, -38, 11, 76, 3.5, 2);
+    ctx.fill();
+  } else if (eraTier >= 6) {
+    // Near-Future golden-cyan holographic base rim + orbiting sparkles
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 1.8;
+    roundRectPath(ctx, -46, 5, 92, 16, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 13, 47, 15, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 2; i++) {
+      const a = time * 2.2 + i * Math.PI;
+      const sx = Math.cos(a) * 44;
+      const sy = 12 + Math.sin(a) * 13;
+      ctx.fillStyle = i === 0 ? '#fde047' : '#67e8f9';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
 export function drawFacilityBuilding(
   ctx: CanvasRenderingContext2D,
   assets: SpriteAssetManager,
+  state: Readonly<GameState>,
   def: Readonly<FacilityDef>,
   fs: Readonly<FacilityState>,
-  time: number,
   showLabel = false,
-  showTurretRange = false
+  showTurretRange = false,
+  isSelected = false
 ): void {
+  const pos = getFacilityWorldPos(state, def);
+  const hasOperator = isFacilityOperated(state, def.id);
+  const tierStats = getFacilityTierStats(def, fs.eraTier, hasOperator);
+  const time = state.time;
   const pop = 1 + Math.sin(fs.buildPopAnim * Math.PI) * 0.22;
 
   ctx.save();
-  ctx.translate(def.x, def.y);
+  ctx.translate(pos.x, pos.y);
 
-  // Subtle Tower-Defense turret coverage ring during incoming/active raids
-  if (def.kind === 'turret' && !fs.damaged && showTurretRange && def.range) {
+  // Subtle Tower-Defense turret coverage ring during incoming/active raids or selection
+  if (def.kind === 'turret' && !fs.damaged && (showTurretRange || isSelected) && tierStats.range > 0) {
     ctx.save();
     ctx.fillStyle = 'rgba(56, 189, 248, 0.06)';
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.32)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.34)';
     ctx.lineWidth = 1.6;
     ctx.setLineDash([6, 6]);
     ctx.beginPath();
-    ctx.arc(0, 0, def.range, 0, Math.PI * 2);
+    ctx.arc(0, 0, tierStats.range, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Highlight ring when facility inspect card is open
+  if (isSelected) {
+    const selPulse = 0.72 + Math.sin(time * 6) * 0.28;
+    ctx.save();
+    ctx.globalAlpha = selPulse;
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, 14, 52, 24, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
@@ -529,7 +649,12 @@ export function drawFacilityBuilding(
     ctx.globalAlpha = 0.45;
   }
 
-  const drew = drawManagedSprite(ctx, assets, def.spriteId, {
+  if (fs.eraTier > def.unlockHqLevel) {
+    drawEraFoundationAccent(ctx, fs.eraTier, time);
+  }
+
+  const spriteId = getFacilityEvolvedSpriteId(def, fs.eraTier);
+  const drew = drawManagedSprite(ctx, assets, spriteId, {
     x: 0,
     y: 16,
     hitFlash: fs.flashTimer > 0.4,
@@ -582,7 +707,7 @@ export function drawFacilityBuilding(
       ctx.stroke();
       // Subtle animated roof puff / shine
       if (def.kind === 'vault' || def.kind === 'shop') {
-        const bob = Math.sin(time * 4 + def.x) * 2.5;
+        const bob = Math.sin(time * 4 + pos.x) * 2.5;
         ctx.font = '700 16px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(def.kind === 'vault' ? '👑' : '✨', 0, -64 + bob);
@@ -591,6 +716,60 @@ export function drawFacilityBuilding(
   }
 
   ctx.globalAlpha = prevAlpha;
+
+  // Era Evolution Tier badge (★E2..E6) when upgraded beyond base unlock Era
+  if (fs.eraTier > def.unlockHqLevel && !fs.damaged) {
+    const tierColors: Record<number, { bg: string; stroke: string; text: string }> = {
+      2: { bg: '#451a03', stroke: '#f59e0b', text: '#fde68a' },
+      3: { bg: '#1e3a8a', stroke: '#93c5fd', text: '#eff6ff' },
+      4: { bg: '#7c2d12', stroke: '#fdba74', text: '#ffedd5' },
+      5: { bg: '#0f172a', stroke: '#38bdf8', text: '#bae6fd' },
+      6: { bg: '#422006', stroke: '#facc15', text: '#fef08a' },
+    };
+    const tc = tierColors[fs.eraTier] ?? tierColors[2];
+    const badgeLbl = `★E${fs.eraTier}`;
+    ctx.font = '900 9.5px "Noto Sans JP", system-ui, sans-serif';
+    const btw = ctx.measureText(badgeLbl).width + 8;
+    ctx.fillStyle = tc.bg;
+    ctx.strokeStyle = tc.stroke;
+    ctx.lineWidth = 1.4;
+    roundRectPath(ctx, 26 - btw / 2, -60, btw, 15, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = tc.text;
+    ctx.textAlign = 'center';
+    ctx.fillText(badgeLbl, 26, -49.5);
+  }
+
+  // Subtle pulsing ⬆️ badge when player can afford an Era Upgrade right now
+  if (!fs.damaged && canUpgradeFacilityEra(state, def.id).ok) {
+    const upY = -58 + Math.sin(time * 5.2 + pos.x * 0.05) * 2.2;
+    ctx.fillStyle = '#15803d';
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.5;
+    roundRectPath(ctx, -38, upY, 20, 16, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = '900 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fef08a';
+    ctx.fillText('⬆️', -28, upY + 11.5);
+  }
+
+  // Dedicated operator resident indicator
+  if (hasOperator && !fs.damaged) {
+    ctx.fillStyle = '#065f46';
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(32, 6, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = '900 9.5px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ecfdf5';
+    ctx.fillText('🏪', 32, 9.5);
+  }
 
   // Damaged badge or live HP bar when taking raid damage
   if (fs.damaged) {
@@ -632,16 +811,17 @@ export function drawFacilityBuilding(
     }
   }
 
-  // Show facility label only when player is nearby (keeps world crisp and clutter-free!)
+  // Show facility label only when player is nearby or facility is selected
   if (showLabel) {
+    const evolvedShort = getFacilityEvolvedShortName(def, fs.eraTier);
     ctx.font = '800 10px "Noto Sans JP", system-ui, sans-serif';
     ctx.textAlign = 'center';
-    const tw = Math.max(64, ctx.measureText(def.shortName).width + 12);
+    const tw = Math.max(64, ctx.measureText(evolvedShort).width + 12);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
     roundRectPath(ctx, -tw / 2, 18, tw, 16, 6);
     ctx.fill();
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText(def.shortName, 0, 29.5);
+    ctx.fillText(evolvedShort, 0, 29.5);
   }
 
   ctx.restore();

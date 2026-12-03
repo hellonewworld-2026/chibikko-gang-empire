@@ -153,23 +153,45 @@
         </div>
       </div>
 
+      <!-- Facility Tap Inspect Card (Era Upgrades + Dedicated Staff Assignment) -->
+      <aside class="inspect-card hidden" id="facility-inspect-card" data-ui-interactive role="dialog" aria-label="施設インスペクト">
+        <div class="inspect-header">
+          <div class="inspect-title-wrap">
+            <span class="inspect-tier-badge" id="inspect-tier-badge">Era 1</span>
+            <h3 class="inspect-title" id="inspect-title">施設名</h3>
+          </div>
+          <button id="btn-close-inspect" class="close-btn inspect-close-btn" type="button" aria-label="閉じる">✕</button>
+        </div>
+        <div class="inspect-perf" id="inspect-perf"></div>
+        <div class="inspect-upgrade-box" id="inspect-upgrade-box">
+          <div class="inspect-next-line" id="inspect-next-line"></div>
+          <div class="inspect-cost-row" id="inspect-cost-row"></div>
+          <button id="btn-inspect-upgrade" class="buy-btn inspect-upgrade-btn" type="button">⬆️ 時代アップグレード</button>
+        </div>
+        <div class="inspect-staff-box" id="inspect-staff-box">
+          <div class="inspect-staff-info" id="inspect-staff-info"></div>
+          <div class="inspect-staff-actions" id="inspect-staff-actions"></div>
+        </div>
+      </aside>
+
       <!-- Crew Management & Role Assignment Modal -->
       <section class="modal-backdrop hidden" id="crew-modal" role="dialog" aria-modal="true" aria-labelledby="crew-title">
         <div class="modal-card modal-wide">
           <div class="modal-header">
             <div>
-              <h2 id="crew-title">👥 部下管理 ＆ 役割割当</h2>
-              <p class="modal-sub" id="crew-cap-info">各時代ごとに最大5人まで増加（標準は資源獲得＆敵撃退のみ・資源消費は主人公のみ）</p>
+              <h2 id="crew-title">👥 部下管理 ＆ 戦略役割割当</h2>
+              <p class="modal-sub" id="crew-cap-info">各時代ごとに最大4人まで増加（役割ごとに明確な戦術ボーナス発動）</p>
             </div>
             <button id="btn-close-crew" class="close-btn" type="button" aria-label="閉じる">✕</button>
           </div>
           <div class="crew-rule-banner">
-            💡 施設の解放やマップ拡張など<strong>資源の消費は主人公のみ</strong>。部下は通常<strong>「資源の獲得・敵の撃退」のみ</strong>を行い、役割を割り当てた部下だけが指定施設の建設や本部開発を担当します。
+            💡 役割を戦略的に切り替えよう！<strong>⛏️ 資源回収</strong>（採集+35%/獲得+25%）、<strong>⚔️ 戦闘防衛</strong>（攻撃+45%/防衛強化）、<strong>🏪 施設運営</strong>（施設+45%＆自動回収 / 塔+35%）、<strong>🔨 建設・開発</strong>（建築支援・資材消費）。
           </div>
           <div class="crew-recruit-bar" id="crew-recruit-bar">
-            <div id="crew-recruit-desc" class="upgrade-desc">Era 2 以降、時代ごとに5人ずつ新たな部下を雇えます。</div>
+            <div id="crew-recruit-desc" class="upgrade-desc">Era 2 以降、時代ごとに4人ずつ新たな部下を雇えます。</div>
             <button id="btn-recruit-crew" class="buy-btn" type="button">＋ 部下を雇う</button>
           </div>
+          <div class="crew-role-summary" id="crew-role-summary"></div>
           <div class="upgrade-list" id="crew-list"></div>
         </div>
       </section>
@@ -481,9 +503,9 @@
             <div class="help-item">
               <div class="help-ico">🏰</div>
               <div>
-                <div class="help-title">部下のルールと役割割当（各時代5人まで・青いリング＝味方）</div>
+                <div class="help-title">部下の戦略割当（各時代4人まで）＆ 施設の時代進化</div>
                 <div class="help-body">
-                  施設解放やマップ拡張など<strong>資源の消費は主人公のみ</strong>。部下は各時代5人まで増え、通常は<strong>資源の獲得と敵の撃退のみ</strong>を行います。右下の<strong>「👥 部下」</strong>から役割を割り当てた部下だけは、指定した施設の建設や本部開発を担当します！
+                  部下は時代ごとに最大4人まで増え、<strong>⛏️ 資源回収</strong>（採集+35%/獲得+25%）、<strong>⚔️ 戦闘・砦防衛</strong>（攻撃+45%・防衛強化）、<strong>🏪 施設運営</strong>（生産+45%＆自動回収 / 塔+35%）、<strong>🔨 建設・本部開発</strong>を使い分けられます。建築済み施設をタップすると<strong>⬆️ 時代アップグレード</strong>や専任スタッフの配属ができます！
                 </div>
               </div>
             </div>
