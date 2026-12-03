@@ -115,13 +115,14 @@ describe('Cold survival & HP drain (src/sim/survival.ts)', () => {
     }
     expect(state.player.warmth).toBe(0);
 
-    // Continue until HP hits 0 and player faints back to HQ spawn
+    // Continue until HP hits 0 and player faints back to HQ spawn with a modest 12% penalty
     let fainted = false;
     for (let i = 0; i < 120; i++) {
       const r = updatePlayerSurvival(state, 0.25);
       if (r.fainted) {
         fainted = true;
-        expect(r.droppedCount).toBe(0);
+        expect(r.faintCause).toBe('cold');
+        expect(r.droppedCount).toBe(3); // 12% of 25 wood = 3
         break;
       }
     }
@@ -129,7 +130,7 @@ describe('Cold survival & HP drain (src/sim/survival.ts)', () => {
     expect(state.player.x).toBe(state.stage.playerSpawnX);
     expect(state.player.y).toBe(state.stage.playerSpawnY);
     expect(state.player.carriedStack).toHaveLength(0);
-    expect(state.inventory.wood).toBe(25);
+    expect(state.inventory.wood).toBe(22);
     expect(state.player.hp).toBeGreaterThan(0);
   });
 

@@ -121,6 +121,11 @@ export class GameRenderer {
       });
     }
 
+    const raidsAllowed = state.hqLevel >= 2 || state.primitive.chapter >= 3;
+    const activeBaseRaiders = state.raiders.some((r) => r.campId === null && !r.fleeing);
+    const tdAlertActive =
+      activeBaseRaiders || (raidsAllowed && state.raidTimer > 0 && state.raidTimer <= 10);
+
     // Built facilities + pending piles
     for (const def of state.stage.facilities) {
       const fs = state.facilities[def.id];
@@ -128,7 +133,7 @@ export class GameRenderer {
       const nearFacility = Math.hypot(state.player.x - def.x, state.player.y - def.y) < 140;
       renderables.push({
         y: def.y + 20,
-        draw: (c) => drawFacilityBuilding(c, assets, def, fs, state.time, nearFacility),
+        draw: (c) => drawFacilityBuilding(c, assets, def, fs, state.time, nearFacility, tdAlertActive),
       });
       if (
         fs.pendingCash >= 1 ||
@@ -270,6 +275,29 @@ export class GameRenderer {
 
     // Guidance arrow around player
     drawGuidanceArrow(ctx, state);
+
+    // Incoming Tower-Defense wave directional telegraph (10s early warning)
+    if (raidsAllowed && !activeBaseRaiders && state.raidTimer > 0 && state.raidTimer <= 10) {
+      const ang = state.raidApproachAngle;
+      const pulse = 0.72 + Math.sin(state.time * 9) * 0.28;
+      const mx = state.stage.hqX + Math.cos(ang) * 320;
+      const my = state.stage.hqY + Math.sin(ang) * 240;
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = 'rgba(185, 28, 28, 0.9)';
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '900 11px "Noto Sans JP", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fef2f2';
+      ctx.fillText(`⚠️ ${Math.ceil(state.raidTimer)}s`, 0, 4);
+      ctx.restore();
+    }
 
     // Floating combat & resource texts
     if (allowFloatingText) {

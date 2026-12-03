@@ -189,7 +189,7 @@ function syncTitleMenu(): void {
     btnContinue.classList.add('hidden');
     btnStart.classList.add('title-btn-primary');
     btnStart.classList.remove('title-btn-secondary');
-    btnStartLabel.textContent = 'はじめから（冒険スタート）';
+    btnStartLabel.textContent = 'はじめから';
   }
   syncTitleBgmLabel();
   syncMuteButtons();

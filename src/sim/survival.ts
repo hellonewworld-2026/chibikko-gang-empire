@@ -53,9 +53,17 @@ export interface SurvivalTickResult {
   readonly inSnow: boolean;
   readonly frostbiting: boolean;
   readonly fainted: boolean;
+  readonly faintCause: 'cold' | 'combat' | null;
   readonly droppedCount: number;
+  readonly droppedCash: number;
   readonly zoneId: 1 | 2 | 3 | 4;
 }
+
+const FAINT_PENALTY_RATIO = 0.12;
+const FAINT_SAFE_FLOOR: Partial<Record<import('../data/items').ItemId, number>> = {
+  wood: 10,
+  cash: 50,
+};
 
 export function updatePlayerSurvival(state: GameState, dt: number): SurvivalTickResult {
   const p = state.player;
@@ -84,7 +92,7 @@ export function updatePlayerSurvival(state: GameState, dt: number): SurvivalTick
     },
   ];
   for (const def of state.stage.facilities) {
-    if (!def.heatRadiusTiles || !state.facilities[def.id]?.built) continue;
+    if (!def.heatRadiusTiles || !state.facilities[def.id]?.built || state.facilities[def.id]?.damaged) continue;
     const t = worldToTile(state.grid.origin, def.x, def.y);
     heatSources.push({
       tx: t.tx,
@@ -139,22 +147,58 @@ export function updatePlayerSurvival(state: GameState, dt: number): SurvivalTick
   }
 
   let fainted = false;
-  const droppedCount = 0;
+  let faintCause: 'cold' | 'combat' | null = null;
+  let droppedCount = 0;
+  let droppedCash = 0;
   if (p.hp <= 0) {
     fainted = true;
+    faintCause = frostbiting || p.warmth <= 5 ? 'cold' : 'combat';
     p.carriedStack.length = 0;
+
+    // Modest, fair knockdown penalty: lose 12% of excess resources (never below safe floor)
+    const keys = Object.keys(state.inventory) as Array<import('../data/items').ItemId>;
+    for (const k of keys) {
+      const cur = state.inventory[k] ?? 0;
+      const floor = FAINT_SAFE_FLOOR[k] ?? 0;
+      const reducible = Math.max(0, cur - floor);
+      if (reducible <= 0) continue;
+      const rawLoss = Math.floor(cur * FAINT_PENALTY_RATIO);
+      const cap = k === 'cash' ? 1200 : 80;
+      const loss = Math.min(reducible, Math.min(cap, rawLoss));
+      if (loss > 0) {
+        state.inventory[k] = cur - loss;
+        if (k === 'cash') {
+          droppedCash += loss;
+        } else {
+          droppedCount += loss;
+        }
+      }
+    }
+
     p.x = state.stage.playerSpawnX;
     p.y = state.stage.playerSpawnY;
     p.vx = 0;
     p.vy = 0;
-    p.hp = Math.round(maxHp * 0.75);
+    p.hp = Math.round(maxHp * 0.8);
     p.warmth = 85;
     p.coldFactor = 0;
-    p.faintRecoverTimer = 2.0;
+    p.faintRecoverTimer = 3.2;
     state.screenShake = Math.max(state.screenShake, 8);
+
+    // Push any raiders hugging HQ spawn safely outward to prevent spawn-camping
+    for (const r of state.raiders) {
+      const dx = r.x - p.x;
+      const dy = r.y - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 185) {
+        const ang = d > 1 ? Math.atan2(dy, dx) : Math.random() * Math.PI * 2;
+        r.x = p.x + Math.cos(ang) * 210;
+        r.y = p.y + Math.sin(ang) * 210;
+      }
+    }
   }
 
-  return { inSnow, frostbiting, fainted, droppedCount, zoneId: zone.id };
+  return { inSnow, frostbiting, fainted, faintCause, droppedCount, droppedCash, zoneId: zone.id };
 }
 
 export function applyDamageToPlayer(state: GameState, rawDamage: number): number {

@@ -298,8 +298,32 @@ export function syncHud(
   hud.elMissionText.textContent = obj.label;
   hud.elMissionPill.classList.toggle('hidden', settings ? !settings.showMissionBanner : false);
 
-  const baseRaidActive = state.raiders.some((r) => r.campId === null) || state.raidBannerTimer > 0;
-  hud.elRaidBanner.classList.toggle('hidden', !baseRaidActive);
+  const activeBaseRaiders = state.raiders.filter((r) => r.campId === null && !r.fleeing).length;
+  const raidsAllowed = state.hqLevel >= 2 || state.primitive.chapter >= 3;
+  const waveIncomingSoon =
+    raidsAllowed && activeBaseRaiders === 0 && state.raidTimer > 0 && state.raidTimer <= 10;
+  const damagedCount = state.stage.facilities.filter(
+    (f) => state.facilities[f.id].built && state.facilities[f.id].damaged
+  ).length;
+
+  if (activeBaseRaiders > 0 || state.raidBannerTimer > 0) {
+    hud.elRaidBanner.classList.remove('hidden');
+    hud.elRaidBanner.textContent =
+      activeBaseRaiders > 0
+        ? `⚔️ 敵襲来中（残り${activeBaseRaiders}体）！施設が壊される前に撃退せよ！`
+        : '⚔️ 敵襲来！施設を守り抜け！';
+  } else if (waveIncomingSoon) {
+    const dirs = ['東', '南東', '南', '南西', '西', '北西', '北', '北東'];
+    const normAng = ((state.raidApproachAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const dirLabel = dirs[Math.round(normAng / (Math.PI / 4)) % 8];
+    hud.elRaidBanner.classList.remove('hidden');
+    hud.elRaidBanner.textContent = `⚠️ 敵襲来まであと ${Math.ceil(state.raidTimer)}秒（${dirLabel}方向）！防衛塔や部下で迎え撃て！`;
+  } else if (damagedCount > 0) {
+    hud.elRaidBanner.classList.remove('hidden');
+    hud.elRaidBanner.textContent = `🔧 破損した施設が ${damagedCount}件あります（修復パッドに立って直そう）`;
+  } else {
+    hud.elRaidBanner.classList.add('hidden');
+  }
 
   const coldWarning = state.blizzardActiveTimer > 0 || state.player.warmth < 28 || (isEra1 && state.primitive.bonfireFuel < 20);
   hud.elColdBanner.classList.toggle('hidden', !coldWarning);

@@ -50,6 +50,7 @@ import {
 } from './stack';
 import {
   createRaiderEntity,
+  getFacilityRepairCost,
   getFortressAutoSpeedMult,
   getHarvestPower,
   getHarvestYieldMultiplier,
@@ -396,17 +397,24 @@ function updatePlayer(
   const stage = state.stage;
 
   // Survival tick (cold exposure, warmth, frostbite HP, campfire recovery, faint return)
+  if (state.frostWarnCooldown > 0) state.frostWarnCooldown = Math.max(0, state.frostWarnCooldown - dt);
   const surv = updatePlayerSurvival(state, dt);
+  if (surv.frostbiting && !surv.fainted && state.frostWarnCooldown <= 0) {
+    state.frostWarnCooldown = 2.6;
+    spawnFloatingText(state, p.x, p.y - 54, '🥶 凍傷ダメージ！焚き火へ戻れ！', '#7dd3fc', 1.05);
+  }
   if (surv.fainted) {
     cb?.onSfx?.('faint');
-    spawnFloatingText(
-      state,
-      stage.playerSpawnX,
-      stage.playerSpawnY - 62,
-      '🥶 気絶してアジトへ緊急搬送！防寒とHPを強化しよう',
-      '#fca5a5',
-      1.18
-    );
+    const lossParts: string[] = [];
+    if (surv.droppedCount > 0) lossParts.push(`資材-${surv.droppedCount}`);
+    if (surv.droppedCash > 0) lossParts.push(`💵-${surv.droppedCash}`);
+    const lossSuffix = lossParts.length > 0 ? `（${lossParts.join(' / ')}）` : '';
+    const msg =
+      surv.faintCause === 'cold'
+        ? `🥶 寒さで力尽き本部へ緊急搬送…${lossSuffix}`
+        : `💫 敵にやられて本部へ撤退…${lossSuffix}`;
+    spawnFloatingText(state, stage.playerSpawnX, stage.playerSpawnY - 62, msg, '#fca5a5', 1.18);
+    cb?.onSave?.(state);
   }
 
   const coldSlowdown = 1 - p.coldFactor * 0.22;
@@ -733,6 +741,32 @@ function updatePlayer(
     }
   }
 
+  // 4a-repair. Auto-pay Damaged Facility Repair Pads (Player-only resource spending, 35% cost)
+  if (p.payCooldown <= 0) {
+    for (const def of stage.facilities) {
+      const fs = state.facilities[def.id];
+      if (!fs.built || !fs.damaged) continue;
+      if (Math.hypot(p.x - def.padX, p.y - def.padY) < 62) {
+        const repairCost = getFacilityRepairCost(def);
+        if (payTowardsPad(state, repairCost, fs.repairPaid, def.padX, def.padY, cb)) {
+          if (isCostSatisfied(repairCost, fs.repairPaid)) {
+            fs.damaged = false;
+            fs.hp = fs.maxHp;
+            fs.repairPaid = {};
+            fs.underAttackTimer = 0;
+            fs.buildPopAnim = 1;
+            state.groundCacheDirty = true;
+            cb?.onSfx?.('buildComplete');
+            spawnCelebrationConfetti(state, def.x, def.y - 12, 18);
+            spawnFloatingText(state, def.x, def.y - 46, `🔧 ${def.shortName} を修復完了！`, '#86efac', 1.15);
+            cb?.onSave?.(state);
+          }
+        }
+        break;
+      }
+    }
+  }
+
   // 4b. Auto-pay Adjacent Locked Territory Sectors (Step 4: East sector first, Step 7+: all adjacent)
   if (p.payCooldown <= 0) {
     for (const sector of state.grid.sectors) {
@@ -1025,6 +1059,20 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
 
     if (fs.buildPopAnim > 0) fs.buildPopAnim = Math.max(0, fs.buildPopAnim - dt * 2.5);
     if (fs.flashTimer > 0) fs.flashTimer = Math.max(0, fs.flashTimer - dt * 3);
+    if (fs.underAttackTimer > 0) fs.underAttackTimer = Math.max(0, fs.underAttackTimer - dt);
+
+    if (fs.damaged) {
+      if (Math.random() < dt * 2.2) {
+        spawnParticles(state, def.x + (Math.random() - 0.5) * 26, def.y - 18, '#475569', 1, 'smoke', 22);
+      }
+      continue;
+    }
+
+    // Intact facilities gently auto-repair once raiders are repelled (fast repair if Boss stands nearby)
+    if (fs.hp < fs.maxHp && fs.underAttackTimer <= 0) {
+      const bossNear = Math.hypot(state.player.x - def.x, state.player.y - def.y) < 130;
+      fs.hp = Math.min(fs.maxHp, fs.hp + (bossNear ? 28 : 6) * dt);
+    }
 
     if (def.kind === 'shop' || def.kind === 'vault') {
       const rateMult =
@@ -1061,7 +1109,7 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
         }
       }
     } else if (def.kind === 'generator') {
-      const hearthMult = state.facilities.cooking_hearth?.built ? 1.22 : 1.0;
+      const hearthMult = state.facilities.cooking_hearth?.built && !state.facilities.cooking_hearth?.damaged ? 1.22 : 1.0;
       fs.cycleTimer += dt * hearthMult * speedMult * fortressAutoMult;
       const cycle = def.cycleTime ?? 4.5;
       if (fs.cycleTimer >= cycle) {
@@ -1092,11 +1140,14 @@ function updateFacilities(state: GameState, dt: number, cb?: SimCallbacks): void
       if (fs.turretCooldown <= 0 && state.raiders.length > 0) {
         const range = (def.range ?? 340) * doc.turretRangeMult;
         let target: Raider | null = null;
-        let bestD = range;
+        let bestScore = Infinity;
         for (const r of state.raiders) {
           const d = Math.hypot(r.x - def.x, r.y - def.y);
-          if (d < bestD) {
-            bestD = d;
+          if (d >= range) continue;
+          // Prioritize active base raiders over distant camp guards (classic TD target priority)
+          const score = r.campId === null && !r.fleeing ? d * 0.55 : d;
+          if (score < bestScore) {
+            bestScore = score;
             target = r;
           }
         }
@@ -1825,7 +1876,7 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
     }
   }
 
-  // 2. Periodic Base Raids (Era 1 Ch 3+ or Era 2+)
+  // 2. Periodic Tower-Defense Base Raids (Era 1 Ch 3+ or Era 2+, accessible pacing with 10s telegraph)
   const baseRaiders = state.raiders.filter((r) => r.campId === null);
   const raidsAllowed = state.hqLevel >= 2 || state.primitive.chapter >= 3;
   if (raidsAllowed && baseRaiders.length === 0) {
@@ -1835,14 +1886,17 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
     state.raidTimer -= dt;
     if (state.raidTimer <= 0) {
       state.raidWave += 1;
-      state.raidTimer = Math.max(46, 68 - state.hqLevel * 4);
+      state.raidTimer = Math.max(58, 82 - state.hqLevel * 4);
       state.raidBannerTimer = 7;
       cb?.onSfx?.('raidAlert');
 
-      const count = Math.min(5, 1 + Math.floor(state.hqLevel * 0.7) + Math.floor(state.raidWave / 3));
-      const edgeAngle = Math.random() * Math.PI * 2;
+      const count = Math.min(5, 1 + Math.floor(state.hqLevel * 0.65) + Math.floor(state.raidWave / 4));
+      const edgeAngle = state.raidApproachAngle;
+      // Pre-roll the next wave's direction so the 10-second advance warning points accurately
+      state.raidApproachAngle = Math.random() * Math.PI * 2;
+
       for (let i = 0; i < count; i++) {
-        const ang = edgeAngle + (i - count / 2) * 0.28;
+        const ang = edgeAngle + (i - count / 2) * 0.24;
         const rx = clamp(stage.hqX + Math.cos(ang) * 760, 150, stage.worldWidth - 150);
         const ry = clamp(stage.hqY + Math.sin(ang) * 580, 150, stage.worldHeight - 150);
         const arch: EnemyArchetype =
@@ -1853,14 +1907,16 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
             : i % 2 === 0
             ? 'punk_boy'
             : 'sukeban';
-        const waveScale = 0.85 + state.raidWave * 0.08;
+        const waveScale = 0.82 + state.raidWave * 0.07;
         state.raiders.push(createRaiderEntity(state, arch, rx, ry, null, waveScale));
       }
       spawnFloatingText(
         state,
         state.player.x,
         state.player.y - 68,
-        state.hqLevel === 1 ? '⚠️ 隣の蛮族が襲来！' : '⚠️ ライバル団がシマに襲来！',
+        state.hqLevel === 1
+          ? '⚠️ 隣の蛮族が襲来！施設が壊される前に撃退せよ！'
+          : '⚠️ 敵軍が襲来！施設を守り抜け！',
         '#f87171',
         1.2
       );
@@ -1926,11 +1982,11 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
       continue;
     }
 
-    // Base raider AI: attack player if close, else steal cash from built facilities
+    // Base raider AI: fight player if close, else march on & damage intact built facilities
     if (!r.fleeing && distPlayer <= r.attackRange + 8) {
       if (r.attackCooldown <= 0) {
         r.attackCooldown = r.attackInterval;
-        const dmg = applyDamageToPlayer(state, Math.round(r.attackDamage * 0.75));
+        const dmg = applyDamageToPlayer(state, Math.round(r.attackDamage * 0.8));
         if (dmg > 0) {
           cb?.onSfx?.('bonk');
           spawnFloatingText(state, state.player.x, state.player.y - 44, `-${dmg} HP`, '#ef4444', 0.96);
@@ -1952,30 +2008,70 @@ function updateRivalCampsAndRaids(state: GameState, dt: number, cb?: SimCallback
     }
 
     let targetFac = r.targetFacilityId ? getStage1FacilityDef(r.targetFacilityId) : undefined;
-    if (!targetFac || !state.facilities[targetFac.id].built) {
-      const builtShops = stage.facilities.filter(
-        (f) => state.facilities[f.id].built && (f.kind === 'shop' || f.kind === 'vault')
+    if (!targetFac || !state.facilities[targetFac.id].built || state.facilities[targetFac.id].damaged) {
+      const intactFacs = stage.facilities.filter(
+        (f) => state.facilities[f.id].built && !state.facilities[f.id].damaged
       );
-      targetFac = builtShops.length > 0 ? builtShops[r.id % builtShops.length] : undefined;
-      r.targetFacilityId = targetFac?.id ?? null;
+      if (intactFacs.length > 0) {
+        // Pick the nearest intact built facility to the raider's approach vector
+        let bestFac = intactFacs[0];
+        let bestDist = Infinity;
+        for (const cand of intactFacs) {
+          const cd = Math.hypot(cand.x - r.x, cand.y - r.y);
+          if (cd < bestDist) {
+            bestDist = cd;
+            bestFac = cand;
+          }
+        }
+        targetFac = bestFac;
+        r.targetFacilityId = bestFac.id;
+      } else {
+        targetFac = undefined;
+        r.targetFacilityId = null;
+      }
     }
 
-    const tx = targetFac ? state.facilities[targetFac.id].cashPileX : stage.hqX;
-    const ty = targetFac ? state.facilities[targetFac.id].cashPileY : stage.hqY;
+    const tx = targetFac ? targetFac.x : stage.hqX;
+    const ty = targetFac ? targetFac.y : stage.hqY;
     const dx = tx - r.x;
     const dy = ty - r.y;
     const d = Math.hypot(dx, dy);
-    if (d < 28) {
+    if (d < 44) {
       if (targetFac) {
         const fs = state.facilities[targetFac.id];
-        const steal = Math.min(Math.floor(fs.pendingCash), 14);
-        fs.pendingCash -= steal;
-        r.stolenCash += steal;
-        if (steal > 0) {
-          spawnFloatingText(state, r.x, r.y - 34, `💸 -${steal}`, '#f87171', 0.95);
+        fs.underAttackTimer = 4.5;
+        if (r.attackCooldown <= 0) {
+          r.attackCooldown = r.attackInterval;
+          const facDmg = Math.max(6, Math.round(r.attackDamage * 0.65));
+          fs.hp = Math.max(0, fs.hp - facDmg);
+          fs.flashTimer = 0.65;
+          spawnParticles(state, targetFac.x, targetFac.y - 16, '#fb923c', 5, 'rect', 95);
+          spawnFloatingText(state, targetFac.x, targetFac.y - 42, `-${facDmg}`, '#f87171', 0.92);
+          cb?.onSfx?.('chop');
+
+          if (fs.hp <= 0) {
+            fs.hp = 0;
+            fs.damaged = true;
+            fs.repairPaid = {};
+            state.screenShake = Math.max(state.screenShake, 6);
+            spawnParticles(state, targetFac.x, targetFac.y - 14, '#475569', 14, 'smoke', 120);
+            spawnFloatingText(
+              state,
+              targetFac.x,
+              targetFac.y - 58,
+              `💥 ${targetFac.shortName} が壊された！修復しよう！`,
+              '#fca5a5',
+              1.15
+            );
+            cb?.onSfx?.('bonk');
+            cb?.onSave?.(state);
+            // Raider retreats after breaking one facility so one missed wave never wipes the entire town
+            r.fleeing = true;
+          }
         }
+      } else {
+        r.fleeing = true;
       }
-      r.fleeing = true;
     } else {
       r.x += (dx / d) * r.speed * dt;
       r.y += (dy / d) * r.speed * dt;
