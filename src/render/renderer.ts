@@ -35,6 +35,11 @@ export class GameRenderer {
   private readonly groundCache = new GroundCache();
   private readonly lightMap = new DayNightLightMap();
 
+  public resetCaches(): void {
+    this.groundCache.invalidate();
+    this.lightMap.invalidate();
+  }
+
   public render(
     ctx: CanvasRenderingContext2D,
     width: number,
@@ -61,8 +66,17 @@ export class GameRenderer {
     const shakeX = allowShake && state.screenShake > 0 ? (Math.random() - 0.5) * state.screenShake * 1.4 : 0;
     const shakeY = allowShake && state.screenShake > 0 ? (Math.random() - 0.5) * state.screenShake * 1.4 : 0;
 
-    ctx.fillStyle = '#d9e8f6';
+    ctx.fillStyle = '#d4e6f6';
     ctx.fillRect(0, 0, width, height);
+
+    const halfWorldW = width / (2 * zoom);
+    const halfWorldH = height / (2 * zoom);
+    const viewBounds = {
+      minX: state.camX - halfWorldW,
+      minY: state.camY - halfWorldH,
+      maxX: state.camX + halfWorldW,
+      maxY: state.camY + halfWorldH,
+    };
 
     // World space transform
     ctx.save();
@@ -70,7 +84,7 @@ export class GameRenderer {
     ctx.scale(zoom, zoom);
     ctx.translate(-state.camX, -state.camY);
 
-    this.groundCache.draw(ctx, state);
+    this.groundCache.draw(ctx, state, viewBounds);
     drawConstructionPads(ctx, state);
 
     // Collect Y-sorted 2.5D entities
